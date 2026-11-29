@@ -113,6 +113,7 @@ try {
   const dispatch = name => [...(listeners.get(name) ?? [])].forEach(fn => fn());
   let authenticated = true, assetAvailable = true, renderStatus = "ready";
   let renderInputs;
+  const requests = [];
   const dependencies = {
     react: React, sonner: { toast: { error() {} } },
     "./admin-session": { ADMIN_SESSION_EVENT: "session-change", readAdminToken: () => authenticated ? "test-admin" : "" },
@@ -144,15 +145,19 @@ try {
     document: { hidden: false, addEventListener: listen, removeEventListener: unlisten },
     fetch: async (_url, request) => {
       const body = JSON.parse(request.body);
-      const ok = authenticated || body.shareToken === "test-share";
+      requests.push(body);
+      const admin = authenticated && body.token === "test-admin" && body.audience === "admin";
+      const customer = body.audience === "public" && body.token === undefined
+        && (body.shareToken === undefined || body.shareToken === "test-share");
+      const ok = admin || customer;
       return { ok, status: ok ? 200 : 401,
-        json: async () => ({ audience: body.shareToken ? "shared" : "admin", layers: {},
-          patterns: assetAvailable ? { "BLUE LEOPARD": { texture: "test-blue-tile", swatch: "test-blue-swatch" } } : {} }) };
+        json: async () => ({ audience: admin ? "admin" : "public", layers: {},
+          patterns: admin && assetAvailable ? { "BLUE LEOPARD": { texture: "test-blue-tile", swatch: "test-blue-swatch" } } : {} }) };
     },
   });
-  function createHarness(model = "high", shareToken) {
+  function createHarness(model = "high", entry = "admin", shareToken) {
     return { index: 0, slots: [], effects: [], dirty: true,
-      props: [model, { ...sim.defaultPartNames(), ...(model === "mid" ? { model } : {}) }, shareToken], result: null,
+      props: [model, { ...sim.defaultPartNames(), ...(model === "mid" ? { model } : {}) }, entry, shareToken], result: null,
       render() { active = this; this.index = 0; this.effects = []; this.dirty = false; this.result = module.exports.useSpecialSimulator(...this.props); },
       async settle() {
         for (let i = 0; i < 20; i++) {
@@ -167,7 +172,7 @@ try {
     };
   }
   const hook = createHarness();
-  await hook.settle(); await hook.call("toggle");
+  await hook.settle();
   const visible = result => plain({ names: result.names, flowers: result.flowers, solids: result.solids,
     patterns: result.patterns, mesh: result.mesh, meshPattern: result.meshPattern, laces: result.laces, beads: result.beads });
 
@@ -200,7 +205,7 @@ try {
   });
 
   await check("model switches keep independent A choices and no G is introduced on mid", async () => {
-    hook.props = ["mid", { ...sim.defaultPartNames(), model: "mid" }, undefined]; hook.dirty = true; await hook.settle();
+    hook.props = ["mid", { ...sim.defaultPartNames(), model: "mid" }, "admin"]; hook.dirty = true; await hook.settle();
     assert.equal(hook.result.meshPattern, undefined);
     await hook.call("selectMeshPattern", "BLUE LEOPARD");
     await hook.call("selectLaces", "GREEN");
@@ -208,7 +213,7 @@ try {
     assert.equal(hook.result.laces, "GREEN");
     assert.equal(hook.result.beads, "NONE");
     assert.ok(!patterns.patternPartsFor("mid").includes("g"));
-    hook.props = ["high", sim.defaultPartNames(), undefined]; hook.dirty = true; await hook.settle();
+    hook.props = ["high", sim.defaultPartNames(), "admin"]; hook.dirty = true; await hook.settle();
     assert.equal(hook.result.meshPattern, "BLUE LEOPARD");
     assert.equal(hook.result.laces, "HOT PINK");
   });
@@ -240,20 +245,46 @@ try {
     hook.dispose();
   });
 
-  await check("shared link gets A fabric while anonymous or missing-asset sessions cannot select it", async () => {
-    const shared = createHarness("mid", "test-share");
-    await shared.settle();
-    assert.equal(shared.result.canUsePrivateCatalog, true);
-    await shared.call("selectMeshPattern", "BLUE LEOPARD");
-    assert.equal(shared.result.meshPattern, "BLUE LEOPARD");
-    shared.dispose();
-    const anonymous = createHarness(); await anonymous.settle();
-    await anonymous.call("selectMeshPattern", "BLUE LEOPARD");
-    assert.equal(anonymous.result.enabled, false);
-    assert.equal(anonymous.result.meshPattern, undefined);
-    anonymous.dispose();
-    authenticated = true; assetAvailable = false;
-    const missing = createHarness(); await missing.settle(); await missing.call("toggle");
+  await check("basic never requests studio access even for a signed-in owner", async () => {
+    authenticated = true;
+    const previous = requests.length;
+    const basic = createHarness("high", "basic");
+    await basic.settle();
+    await basic.call("selectMeshPattern", "BLUE LEOPARD");
+    assert.equal(requests.length, previous);
+    assert.equal(basic.result.enabled, false);
+    assert.equal(basic.result.isAdmin, false);
+    assert.equal(basic.result.meshPattern, undefined);
+    basic.dispose();
+  });
+
+  await check("customer homepage and legacy links always use released materials, including for a signed-in owner", async () => {
+    for (const token of [undefined, "test-share"]) {
+      const previous = requests.length;
+      const customer = createHarness("mid", "customer", token);
+      await customer.settle();
+      assert.equal(customer.result.enabled, true);
+      assert.equal(customer.result.isAdmin, false);
+      assert.equal(customer.result.canUsePrivateCatalog, false);
+      assert.equal(customer.result.assetsReady, true);
+      assert.equal(customer.result.patternAssets["BLUE LEOPARD"], undefined);
+      await customer.call("selectMeshPattern", "BLUE LEOPARD");
+      assert.equal(customer.result.meshPattern, undefined);
+      const calls = requests.slice(previous);
+      assert.ok(calls.some(call => call.action === "assets"));
+      assert.ok(calls.every(call => call.token === undefined && call.audience === "public" && call.shareToken === token));
+      customer.dispose();
+    }
+    const invalid = createHarness("high", "customer", "invalid");
+    await invalid.settle();
+    assert.equal(invalid.result.available, false);
+    assert.equal(invalid.result.isAdmin, false);
+    invalid.dispose();
+  });
+
+  await check("absent private material cannot be selected by an authenticated owner", async () => {
+    assetAvailable = false;
+    const missing = createHarness(); await missing.settle();
     await missing.call("selectMeshPattern", "BLUE LEOPARD");
     assert.equal(missing.result.meshPattern, undefined);
     missing.dispose();

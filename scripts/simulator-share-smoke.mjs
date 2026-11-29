@@ -46,6 +46,7 @@ try {
   const share = await server.ssrLoadModule("/src/lib/simulator-share.server.ts");
   const special = await server.ssrLoadModule("/src/lib/simulator-special.ts");
   const patterns = await server.ssrLoadModule("/src/lib/special-patterns.ts");
+  const policy = await server.ssrLoadModule("/src/lib/simulator-catalog.ts");
   const codec = await server.ssrLoadModule("/src/lib/pattern-asset-wire.ts");
   const orders = await server.ssrLoadModule("/src/lib/orders.server.ts");
   const members = await server.ssrLoadModule("/src/lib/members.server.ts");
@@ -65,11 +66,11 @@ try {
     }
     assert.equal((await api.handleSpecialRequest(new Request("https://jidokaan.com/api/simulator-special"))).status, 401);
   });
-  await check("valid link grants only shared simulator access", async () => {
+  await check("valid legacy links only grant customer access regardless of the requested audience", async () => {
     for (const audience of [undefined, "admin", "public", "shared"]) {
       const res = await call({ shareToken, audience, action: "ping" });
       assert.equal(res.status, 200);
-      assert.deepEqual(await res.json(), { ok: true, audience: "shared" });
+      assert.deepEqual(await res.json(), { ok: true, audience: "public" });
     }
     assert.equal((await call({ shareToken, action: "share-link" })).status, 401);
     assert.equal((await call({ token: shareToken, action: "ping" })).status, 401);
@@ -95,30 +96,55 @@ try {
     assert.deepEqual(await (await call({ token: adminToken, action: "ping" })).json(), { ok: true, audience: "admin" });
     assert.deepEqual(await (await call({ token: adminToken, audience: "public", action: "ping" })).json(), { ok: true, audience: "public" });
   });
-  await check("shared high/mid payloads match the full studio catalog, without admin identity", async () => {
+  await check("legacy links and direct customer access receive only the released catalog", async () => {
     for (const model of ["high", "mid"]) {
       const admin = await (await call({ token: adminToken, action: "assets", model })).json();
-      const res = await call({ shareToken, action: "assets", model });
-      assert.equal(res.status, 200);
-      const shared = await res.json();
-      assert.equal(shared.audience, "shared");
-      assert.equal(shared.token, undefined);
-      assert.equal(shared.shareToken, undefined);
-      assert.equal(shared.url, undefined);
-      assert.deepEqual({ ...shared, audience: "admin" }, admin);
-      assert.deepEqual(Object.keys(shared.layers), special.flowerPartsFor(model));
-      assert.deepEqual(Object.keys(shared.patterns).sort(), patterns.SPECIAL_PATTERNS.map(({ name }) => name).sort());
-      assert.ok(shared.patterns["BLUE LEOPARD"], `${model}: private BLUE LEOPARD is available through the fixed share link`);
-      assert.ok(shared.patterns["FLOWER D"], `${model}: the private tropical flower is available through the fixed share link`);
-      const compact = await call({ shareToken, action: "assets", model, compact: true });
-      assert.equal(compact.status, 200);
-      const compactBody = await compact.json();
-      assert.equal(compactBody.audience, "shared");
-      assert.deepEqual(codec.expandPatternAssets(compactBody), shared.patterns, "shared compact delivery retains FLOWER D and every existing material");
-      const ordinary = await (await call({ token: adminToken, action: "assets", audience: "public", model })).json();
-      assert.equal(ordinary.patterns["BLUE LEOPARD"], undefined, "new BLUE LEOPARD must stay outside the public subset");
-      assert.equal(ordinary.patterns["FLOWER D"], undefined, "the private addition must not enter the public catalog");
+      assert.deepEqual(Object.keys(admin.layers), special.flowerPartsFor(model));
+      assert.deepEqual(Object.keys(admin.patterns).sort(), patterns.SPECIAL_PATTERNS.map(({ name }) => name).sort());
+      const direct = await (await call({ audience: "public", action: "assets", model })).json();
+      assert.equal(direct.audience, "public");
+      assert.deepEqual(Object.keys(direct.patterns).sort(), [...policy.PUBLIC_SPECIAL_PATTERNS].sort());
+      assert.deepEqual(direct.layers, {});
+      assert.equal(direct.swatch, undefined);
+      for (const compact of [false, true]) {
+        const shared = await (await call({ shareToken, action: "assets", audience: "admin", model, compact })).json();
+        assert.equal(shared.audience, "public");
+        assert.deepEqual(codec.expandPatternAssets(shared), direct.patterns);
+        assert.deepEqual(shared.layers, {});
+        for (const privateField of ["swatch", "url", "token", "shareToken"]) assert.equal(shared[privateField], undefined);
+      }
     }
+  });
+  await check("production responses reuse only the released textures for both models and wire formats", async () => {
+    const initial = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "production";
+      for (const compact of [false, true]) {
+        const direct = await call({ audience: "public", action: "assets", compact, model: "high" });
+        const admin = await (await call({ token: adminToken, action: "assets", compact, model: "mid" })).json();
+        const link = await call({ shareToken, action: "assets", compact, model: "mid" });
+        assert.equal(link.headers.get("content-type"), "application/json");
+        assert.equal(link.headers.get("cache-control"), "no-store");
+        const body = await direct.json();
+        assert.deepEqual(await link.json(), body);
+        assert.deepEqual(Object.keys(codec.expandPatternAssets(body)).sort(), [...policy.PUBLIC_SPECIAL_PATTERNS].sort());
+        assert.ok(codec.expandPatternAssets(admin)["BLUE LEOPARD"]);
+      }
+    } finally {
+      if (initial === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = initial;
+    }
+  });
+  await check("a supplied invalid legacy key fails even in a public or signed-in request", async () => {
+    for (const invalid of [null, "", "bad"]) {
+      for (const token of [undefined, adminToken]) {
+        for (const action of ["ping", "assets", "share-link"]) {
+          assert.equal((await call({ audience: "public", token, shareToken: invalid, action, model: "high" })).status, 401);
+        }
+      }
+    }
+    assert.equal((await call({ token: adminToken, shareToken, action: "share-link" })).status, 401);
+    assert.equal((await call({ audience: "public", action: "share-link" })).status, 401);
   });
   await check("missing or malformed server capability disables sharing but not admin", async () => {
     for (const value of [undefined, "short", "G".repeat(64)]) {
@@ -129,6 +155,7 @@ try {
       assert.equal((await call({ shareToken, action: "ping" })).status, 401);
       assert.equal((await call({ token: adminToken, action: "share-link" })).status, 503);
       assert.equal((await call({ token: adminToken, action: "ping" })).status, 200);
+      assert.equal((await call({ audience: "public", action: "ping" })).status, 200);
     }
     process.env.SIMULATOR_SPECIAL_SHARE_TOKEN = shareToken;
   });
@@ -137,6 +164,32 @@ try {
     assert.equal((await call({ token: adminToken, action: "share-link" })).status, 401);
     assert.equal((await call({ shareToken, action: "ping" })).status, 200);
     await assert.rejects(auth.assertSession(shareToken), /AUTH/);
+  });
+  await check("simulator control bodies and request quotas are bounded independently of checkout", async () => {
+    const oversized = await call({ audience: "public", action: "ping", padding: "x".repeat(8192) });
+    assert.equal(oversized.status, 413);
+    assert.equal(oversized.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await oversized.json(), { error: "TOO_LARGE" });
+
+    const previousEnv = process.env.RAILWAY_ENVIRONMENT_ID;
+    try {
+      process.env.RAILWAY_ENVIRONMENT_ID = "isolated-fixture";
+      const peer = new Request("https://example.test/api/simulator-special", {
+        method: "POST", headers: { "x-real-ip": "192.0.2.1" },
+        body: JSON.stringify({ audience: "public", action: "ping" }),
+      });
+      const guard = await server.ssrLoadModule("/src/lib/request-guard.server.ts");
+      for (let i = 0; i < 60; i++) guard.limitRequests(peer, "simulator");
+      const limited = await api.handleSpecialRequest(peer);
+      assert.equal(limited.status, 429);
+      assert.ok(Number(limited.headers.get("retry-after")) > 0);
+      assert.equal(peer.bodyUsed, false);
+      guard.limitRequests(peer, "checkout");
+      guard.limitRequests(peer, "media");
+    } finally {
+      if (previousEnv === undefined) delete process.env.RAILWAY_ENVIRONMENT_ID;
+      else process.env.RAILWAY_ENVIRONMENT_ID = previousEnv;
+    }
   });
   console.log(`${count} share checks passed (temporary database and synthetic materials only).`);
 } finally {

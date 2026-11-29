@@ -13,6 +13,7 @@ const limits = {
   adminLogin: [20, 180],
   account: [90, 900],
   media: [120, 480],
+  simulator: [60, 600],
 } as const;
 type Area = keyof typeof limits;
 type Window = { minute: number; count: number; peers: Map<string, number> };

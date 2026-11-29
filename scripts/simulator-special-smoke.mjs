@@ -34,14 +34,24 @@ try {
   const call = body => api.handleSpecialRequest(new Request("http://localhost/api/simulator-special", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }));
-  await check("anonymous, forged and malformed access never returns assets", async () => {
+  await check("only explicitly public requests can retrieve assets without administrator authentication", async () => {
     for (const token of [undefined, "fake", "a".repeat(64)]) {
       for (const audience of [undefined, "public", "admin", "ADMIN"]) {
         for (const action of ["ping", "assets"]) {
           const res = await call({ token, audience, action, model: "high", admin: true });
-          assert.equal(res.status, 401, `${audience ?? "default"} ${action} must require a real admin session`);
           assert.equal(res.headers.get("cache-control"), "no-store");
-          assert.deepEqual(await res.json(), { error: "AUTH" });
+          const payload = await res.json();
+          if (token === undefined && audience === "public") {
+            assert.equal(res.status, 200);
+            assert.equal(payload.audience, "public");
+            if (action === "assets") {
+              assert.deepEqual(payload.layers, {});
+              assert.equal(payload.swatch, undefined);
+            }
+          } else {
+            assert.equal(res.status, 401, `${audience ?? "default"} ${action} must reject invalid credentials`);
+            assert.deepEqual(payload, { error: "AUTH" });
+          }
         }
       }
     }

@@ -62,7 +62,11 @@ for (const model of ["high", "mid"]) {
   const parts = solids.specialSolidPartsFor(model);
   assert.equal(parts.length, model === "high" ? 9 : 8);
   assert.equal(parts.includes("g"), model === "high");
+  const customerLayers = await solids.loadSpecialSolidLayers(model, undefined, false);
+  assert.deepEqual(Object.keys(customerLayers), ["GRAY"], "Customer rendering only loads the published dye");
   const layers = await solids.loadSpecialSolidLayers(model);
+  assert.deepEqual((await solids.loadSpecialSolidLayers(model, undefined, false)), customerLayers,
+    "Opening the customer simulator after an admin render must keep the customer-only layers");
   const composite = createCanvas(1424, 1392), ctx = composite.getContext("2d");
   ctx.drawImage(await decode(config.photoBaseFor({ model })), 0, 0);
   for (const part of parts) {

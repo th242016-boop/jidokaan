@@ -1,5 +1,6 @@
 import { createDecipheriv } from "node:crypto";
 import { assertSession, AUTH_HEADERS } from "./admin-auth.server";
+import { guardResponse, limitRequests, readBoundedJson } from "./request-guard.server";
 import { isSimulatorShareToken, simulatorShareUrl } from "./simulator-share.server";
 import { flowerPartsFor } from "./simulator-special";
 import { SPECIAL_PATTERNS, isMetallicPattern, type SpecialPatternAssets } from "./special-patterns";
@@ -34,9 +35,8 @@ function image(name: string, keyName = "SIMULATOR_SPECIAL_ASSET_KEY", mime = "im
 }
 
 function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
-  // Enforce publication before reading/decrypting assets. Unlisted link holders
-  // may preview the full studio catalog; public-subset requests stay filtered.
-  const visiblePatterns = SPECIAL_PATTERNS.filter(({ name }) => audience !== "public" || isPublicSpecialPattern(name));
+  // Filter before reading or decrypting the owner’s unpublished materials.
+  const visiblePatterns = SPECIAL_PATTERNS.filter(({ name }) => audience === "admin" || isPublicSpecialPattern(name));
   if (!process.env.SIMULATOR_SPECIAL_PATTERN_KEY) return {};
   const patterns: SpecialPatternAssets = {};
   const decoded = new Map<string, { texture: string; swatch: string }>();
@@ -55,21 +55,21 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
     const hide = photoHideFor(name);
     if (hide) {
       const key = hide.name === "WHITE PYTHON" ? "SIMULATOR_WHITE_PYTHON_KEY" : "SIMULATOR_PHOTO_HIDES_KEY";
-      if (audience !== "public" && process.env[key]) {
+      if (audience === "admin" && process.env[key]) {
         try { patterns[name] = pair(hide.file, key, "image/webp"); }
         catch { console.error(`Private photograph unavailable: ${name}`); }
       }
       continue;
     }
     if (name === "BLUE LEOPARD") {
-      if (audience !== "public" && process.env.SIMULATOR_BLUE_LEOPARD_KEY) {
+      if (audience === "admin" && process.env.SIMULATOR_BLUE_LEOPARD_KEY) {
         try { patterns[name] = pair("blue-leopard", "SIMULATOR_BLUE_LEOPARD_KEY"); }
         catch { console.error("BLUE LEOPARD texture unavailable"); }
       }
       continue;
     }
     if (name === "FLOWER D") {
-      if (audience !== "public" && process.env.SIMULATOR_FLOWER_D_KEY) {
+      if (audience === "admin" && process.env.SIMULATOR_FLOWER_D_KEY) {
         try {
           const photo = image("material-flower-d-photo", "SIMULATOR_FLOWER_D_KEY", "image/jpeg");
           patterns[name] = { texture: photo, swatch: photo, sourceCrop: FLOWER_D_CROP };
@@ -78,7 +78,7 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
       continue;
     }
     if (name === "WINE CROCODILE") {
-      if (audience !== "public" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
+      if (audience === "admin" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
         try {
           const photo = image("material-wine-crocodile-atlas", "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
           patterns[name] = { texture: photo, swatch: photo, sourceCrop: WINE_CROCODILE_CROP };
@@ -87,7 +87,7 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
       continue;
     }
     if (name === "MINT GOLD PEARL") {
-      if (audience !== "public" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
+      if (audience === "admin" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
         try {
           const photo = image("material-mint-gold-pearl-photo", "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
           patterns[name] = { texture: photo, swatch: photo, sourceCrop: MINT_GOLD_PEARL_CROP };
@@ -96,7 +96,7 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
       continue;
     }
     if (name === "SILVER SNAKE") {
-      if (audience !== "public" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
+      if (audience === "admin" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
         try {
           const photo = image("material-silver-snake-photo", "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
           patterns[name] = { texture: photo, swatch: photo, sourceCrop: SILVER_SNAKE_CROP };
@@ -107,7 +107,7 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
     if (name === "GRAY LIZARD") {
       // The existing private-photo key also protects this unmodified hide.
       // Do not alias it to the black lizard's dyed atlas or expose it publicly.
-      if (audience !== "public" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
+      if (audience === "admin" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
         try {
           const photo = image("material-gray-lizard-photo", "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
           patterns[name] = {
@@ -121,7 +121,7 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
     if (name === "IVORY ORNAMENT") {
       // Preserve the owner's photograph. Both the swatch and native panel
       // renderer sample the same hand-free material region; studio access only.
-      if (audience !== "public" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
+      if (audience === "admin" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
         try {
           const photo = image("material-ivory-ornament-photo", "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
           patterns[name] = {
@@ -186,43 +186,61 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
   return patterns;
 }
 
+// Both shoe models use the same released textures. Keep at most the compact and
+// legacy public response bodies per production process; never cache studio data.
+const publicResponses = new Map<boolean, Blob>();
+
 export async function handleSpecialRequest(request: Request) {
   const json = (data: unknown, status = 200) => Response.json(data, { status, headers: AUTH_HEADERS });
   if (request.method !== "POST") return json({ error: "AUTH" }, 401);
   let body: { token?: unknown; shareToken?: unknown; action?: unknown; model?: unknown; audience?: unknown; compact?: unknown };
-  try { body = await request.json(); } catch { return json({ error: "BAD_REQUEST" }, 400); }
-  if (!body || typeof body !== "object") return json({ error: "BAD_REQUEST" }, 400);
-  // Link retrieval is an administrator-only action. A simulator capability
-  // never creates a session or grants access to management endpoints.
-  if (body.action === "share-link") {
-    try { await assertSession(typeof body.token === "string" ? body.token : ""); }
-    catch { return json({ error: "AUTH" }, 401); }
-    const url = simulatorShareUrl();
-    return url ? json({ url }) : json({ error: "SHARE_UNAVAILABLE" }, 503);
+  try {
+    limitRequests(request, "simulator");
+    body = await readBoundedJson(request, 8192);
+  } catch (error) {
+    return guardResponse(error) ?? json({ error: "BAD_REQUEST" }, 400);
   }
+  if (!body || typeof body !== "object") return json({ error: "BAD_REQUEST" }, 400);
   let audience: SimulatorAudience;
-  if (isSimulatorShareToken(body.shareToken)) {
-    audience = "shared";
+  if (Object.hasOwn(body, "shareToken")) {
+    if (!isSimulatorShareToken(body.shareToken)) return json({ error: "AUTH" }, 401);
+    audience = "public";
+  } else if (body.audience === "public" && body.token === undefined) {
+    audience = "public";
   } else {
     try { await assertSession(typeof body.token === "string" ? body.token : ""); }
     catch { return json({ error: "AUTH" }, 401); }
     audience = body.audience === "public" ? "public" : "admin";
+  }
+  if (body.action === "share-link") {
+    if (audience !== "admin") return json({ error: "AUTH" }, 401);
+    const url = simulatorShareUrl();
+    return url ? json({ url }) : json({ error: "SHARE_UNAVAILABLE" }, 503);
   }
   if (body.action === "ping") return json({ ok: true, audience });
   if (body.action !== "assets" || (body.model !== "high" && body.model !== "mid")) {
     return json({ error: "BAD_REQUEST" }, 400);
   }
   try {
-    // Never decode or send FLOWER A in a public response. Filtering occurs
-    // before texture decoding, not merely in the browser's option buttons.
+    const compact = body.compact === true;
+    const cachePublic = audience === "public" && process.env.NODE_ENV === "production";
+    const cached = cachePublic ? publicResponses.get(compact) : undefined;
+    if (cached) return new Response(cached, { headers: AUTH_HEADERS });
+
     const patterns = patternAssets(audience);
-    return json({
+    const data = {
       audience,
-      ...(audience !== "public" ? {
+      ...(audience === "admin" ? {
         swatch: image("swatch"),
         layers: Object.fromEntries(flowerPartsFor(body.model).map(part => [part, image(part)])),
       } : { layers: {} }),
-      ...(body.compact === true ? compactPatternAssets(patterns) : { patterns }),
-    });
+      ...(compact ? compactPatternAssets(patterns) : { patterns }),
+    };
+    if (cachePublic) {
+      const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+      publicResponses.set(compact, blob);
+      return new Response(blob, { headers: AUTH_HEADERS });
+    }
+    return json(data);
   } catch { return json({ error: "SPECIAL_UNAVAILABLE" }, 503); }
 }

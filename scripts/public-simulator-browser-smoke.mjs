@@ -1,108 +1,160 @@
-// UI access boundaries against a local production build. Auth/material
-// responses are fixtures; this does not claim production administrator access.
+// Exercise the real routes and controls in a local build using synthetic
+// catalog responses. No production URLs, credentials or asset keys are used.
 import assert from "node:assert/strict";
 import { readFile, mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import ts from "typescript";
+
 const base = process.env.PATTERN_TEST_URL || "http://127.0.0.1:8098";
 assert.ok(["127.0.0.1", "localhost"].includes(new URL(base).hostname));
-const fixture = JSON.parse(await readFile(process.env.PATTERN_TEST_ASSETS_JSON, "utf8"));
-const code = ts.transpileModule(await readFile(new URL("../src/lib/simulator-catalog.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
-const policy = { exports: {} }; new Function("exports", "module", code)(policy.exports, policy);
-const published = new Set(policy.exports.PUBLIC_SPECIAL_PATTERNS);
-const codecCode = ts.transpileModule(await readFile(new URL("../src/lib/pattern-asset-wire.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const codec = { exports: {} }; new Function("exports", "module", codecCode)(codec.exports, codec);
-for (const name of ["RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "NAVY", "PURPLE"]) fixture.patterns[name + " LIZARD"] ??= fixture.patterns["BLACK SNAKE"];
-// These stand-ins test permission/selection state only, not camouflage quality.
-for (const name of ["GRAY CAMO", "WOODLAND CAMO"]) fixture.patterns[name] ??= fixture.patterns["FLOWER B"];
-const output = process.env.PATTERN_TEST_OUTPUT || "/tmp/jidokaan-admin-simulator-qa";
+async function loadPolicy(name) {
+  const source = await readFile(new URL(`../src/lib/${name}.ts`, import.meta.url), "utf8");
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const module = { exports: {} };
+  new Function("exports", "module", code)(module.exports, module);
+  return module.exports;
+}
+const { PUBLIC_SPECIAL_PATTERNS } = await loadPolicy("simulator-catalog");
+const { compactPatternAssets } = await loadPolicy("pattern-asset-wire");
+const published = new Set(PUBLIC_SPECIAL_PATTERNS);
+const privatePatterns = ["GRAY CAMO", "WOODLAND CAMO", "WHITE PYTHON", "BLUE LEOPARD", "FLOWER D"];
+const optionLabel = name => ({ "WHITE PYTHON": "화이트 뱀피", "BLUE LEOPARD": "블루레오파드", "BLACK SNAKE": "BLACK LIZARD", "WHITE SNAKE": "WHITE LIZARD" })[name] || name;
+const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMIcDD4DwADZAHAHYn3YwAAAABJRU5ErkJggg==";
+const fixture = process.env.PATTERN_TEST_ASSETS_JSON
+  ? JSON.parse(await readFile(process.env.PATTERN_TEST_ASSETS_JSON, "utf8"))
+  : { patterns: {} };
+for (const name of [...published, ...privatePatterns]) fixture.patterns[name] ??= { texture: image, swatch: image };
+const storeCatalog = JSON.parse(await readFile(new URL("./fixtures/public-catalog-20261115.json", import.meta.url), "utf8"));
+const output = process.env.PATTERN_TEST_OUTPUT || "/tmp/jidokaan-simulator-qa";
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || "/tmp/jidokaan-white-gray-qa/chromium", args: ["--no-sandbox", "--disable-gpu"] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, headless: true, args: ["--no-sandbox"] });
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
-  page.setDefaultTimeout(45000);
-  let compactRequests = 0;
-  const requests = [];
-  const errors = []; page.on("pageerror", error => errors.push(error.message));
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US" });
+  page.setDefaultTimeout(30000);
+  const requests = [], errors = [];
+  const adminToken = "fixture-only-local-owner", shareToken = "a".repeat(64);
+  page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+  await page.route(base + "/api/catalog", route => route.fulfill({ json: { ...storeCatalog, hasPin: true } }));
   await page.route(base + "/api/simulator-special", async route => {
-    const body = route.request().postDataJSON(); requests.push(body);
-    const allowed = body.token === "public-catalog-local-test";
-    const audience = body.audience === "public" ? "public" : "admin";
-    const patterns = Object.fromEntries(Object.entries(fixture.patterns).filter(([name]) => audience === "admin" || published.has(name)));
-    if (body.action === "assets") { assert.equal(body.compact, true, "new UI requests compact assets"); compactRequests++; }
-    await route.fulfill({ status: allowed ? 200 : 401, contentType: "application/json", body: JSON.stringify(!allowed ? { error: "AUTH" } : body.action === "ping" ? { ok: true, audience } : {
-      audience, ...codec.exports.compactPatternAssets(patterns),
-      ...(audience === "admin" ? { swatch: fixture.patterns["FLOWER B"].swatch, layers: { b: base + "/simulator/photo/tints/b-red.png" } } : { layers: {} }),
-    }) });
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    const admin = body.token === adminToken && !body.shareToken;
+    const customer = body.audience === "public" && !body.token && (!body.shareToken || body.shareToken === shareToken);
+    if (!admin && !customer) return route.fulfill({ status: 401, json: { error: "AUTH" } });
+    const audience = admin ? "admin" : "public";
+    if (body.action === "ping") return route.fulfill({ json: { ok: true, audience } });
+    if (body.action === "share-link") return route.fulfill({ json: { url: "https://jidokaan.com/special#key=" + shareToken } });
+    assert.equal(body.action, "assets");
+    assert.equal(body.compact, true);
+    const patterns = Object.fromEntries(Object.entries(fixture.patterns).filter(([name]) => admin || published.has(name)));
+    await route.fulfill({ json: { audience, ...compactPatternAssets(patterns),
+      ...(admin ? { swatch: image, layers: { b: image } } : { layers: {} }) } });
   });
-  const special = page.getByRole("button", { name: "스페셜", exact: true });
-  const preview = page.getByRole("button", { name: "Enlarge preview", exact: true });
-  const option = (part, name) => page.locator(`[data-part="${part}"]`).getByTitle(name, { exact: true });
-  const modelButton = index => page.getByRole("group", { name: "모델 선택", exact: true }).getByRole("button").nth(index);
+  const option = (part, label) => page.locator(`[data-part="${part}"]`).getByTitle(label, { exact: true });
+  const model = name => page.getByRole("button", { name, exact: true });
+  const save = model("Save special design");
   const ready = async () => {
-    await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "스페셜 시안 저장" && !b.disabled));
-    await preview.locator("img").evaluateAll(images => Promise.all(images.map(im => im.decode())));
+    await save.waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Save special design" && !b.disabled));
   };
-  const absentSpecial = async () => {
-    assert.equal(await special.count(), 0);
-    for (const name of ["FLOWER A", "FLOWER B", "BLACK LIZARD", "MATTE BLACK", "GRAY CAMO", "WOODLAND CAMO"])
-      assert.equal(await page.getByTitle(name, { exact: true }).count(), 0);
-    assert.equal(await page.getByRole("button", { name: "스페셜 시안 저장", exact: true }).count(), 0);
+  const noFinder = async () => assert.equal(await page.getByText(/find your custom style|나와 어울리는 커스텀 찾기/i).count(), 0);
+  const onlyBasic = async () => {
+    await option("b", "Red").waitFor();
+    assert.equal(await save.count(), 0);
+    assert.equal(await option("b", "FLOWER B").count(), 0);
+    assert.equal(await option("b", "FLOWER A").count(), 0);
+    await noFinder();
   };
-  const ordinaryDraft = () => page.evaluate(() => JSON.parse(localStorage.getItem("jidokaan-store-v32")).state.draftPartNames);
-  await page.goto(base + "/customize");
-  await option("b", "RED").click(); await absentSpecial();
-  assert.equal(await option("b", "RED").getAttribute("aria-pressed"), "true");
-  await modelButton(1).click(); await absentSpecial();
+  const releasedOnly = async () => {
+    await ready(); await noFinder();
+    for (const name of published) assert.equal(await option("b", optionLabel(name)).count(), 1, `${name} missing from customer palette`);
+    for (const name of [...privatePatterns, "FLOWER A", "IVORY"])
+      assert.equal(await option("b", optionLabel(name)).count(), 0, `${name} appears in the customer palette`);
+    assert.equal(await option("a", "Blue leopard").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "공유 링크 복사" }).count(), 0);
+  };
+  const assertDestination = async (link, path) => assert.equal(new URL(await link.getAttribute("href"), base).pathname, path);
+  const home = base + "/?lang=en";
+  const basic = base + "/customize?lang=en";
+  const customer = base + "/special?lang=en";
+  const admin = base + "/customize?studio=admin&lang=en";
+  const header = page.locator(".header-order"), start = page.locator(".purchase-guide-start");
+  await page.goto(home);
+  const tiers = page.locator(".purchase-guide-order-type button");
+  await tiers.first().waitFor();
+  await assertDestination(header, "/customize"); await assertDestination(start, "/customize");
+  await tiers.nth(1).click();
+  await assertDestination(header, "/customize"); await assertDestination(start, "/special");
+  await tiers.first().click(); await assertDestination(start, "/customize");
+  await page.goto(basic); await onlyBasic();
+  await option("b", "Red").click();
+  await model("Mid-cut").click(); await onlyBasic();
   assert.equal(await page.locator('[data-part="g"]').count(), 0);
-  await option("e", "BLUE").click();
-  assert.equal(await option("e", "BLUE").getAttribute("aria-pressed"), "true");
-  await page.getByRole("button", { name: "초기화", exact: true }).click();
-  assert.equal(await option("e", "WHITE").getAttribute("aria-pressed"), "true");
-  await modelButton(0).click();
-  assert.equal(await option("b", "RED").getAttribute("aria-pressed"), "true", "High ordinary draft survives mid reset");
-  await page.reload(); await option("b", "RED").waitFor(); await absentSpecial();
-  assert.equal(await option("b", "RED").getAttribute("aria-pressed"), "true", "Ordinary selection persists across reload");
+  await option("e", "Blue").click();
+  assert.equal(await option("e", "Blue").getAttribute("aria-pressed"), "true");
+  await model("Reset").click();
+  assert.equal(await option("e", "White").getAttribute("aria-pressed"), "true");
+  await model("High-cut").click();
+  assert.equal(await option("b", "Red").getAttribute("aria-pressed"), "true");
+  await page.reload(); await onlyBasic();
+  assert.equal(await option("b", "Red").getAttribute("aria-pressed"), "true");
+  const ordinaryDraft = () => page.evaluate(() => JSON.parse(localStorage.getItem("jidokaan-store-v32")).state.draftPartNames);
   const normal = await ordinaryDraft();
-  assert.equal(requests.length, 0, "Anonymous UI does not request any special catalog");
-  await page.screenshot({ path: output + "/customer-ordinary.png", fullPage: true });
-  console.log("PASS anonymous high/mid, colors, reset and persisted drafts; special controls and catalog requests absent");
+  assert.equal(requests.length, 0, "Basic entry must not fetch a special catalog");
+  await page.screenshot({ path: output + "/ordinary.png", fullPage: true });
+  console.log("PASS standard/special homepage CTAs, basic high/mid, persisted normal draft and finder removal");
 
-  await page.evaluate(() => { sessionStorage.setItem("jidokaan-admin-token", "public-catalog-local-test"); });
-  await page.reload(); await special.waitFor();
-  await special.click(); await ready();
-  await page.getByText("관리자 · 스페셜 시안", { exact: true }).waitFor();
-  for (const name of [...published, "GRAY CAMO", "WOODLAND CAMO", "FLOWER A"]) {
-    const label = name === "BLACK SNAKE" ? "BLACK LIZARD" : name === "WHITE SNAKE" ? "WHITE LIZARD" : name;
-    assert.equal(await option("b", label).count(), 1, `${name} remains available to the administrator`);
-  }
-  await option("b", "NAVY LIZARD").click(); await ready();
+  await page.goto(customer); await releasedOnly();
+  await option("b", "FLOWER B").click(); await ready();
+  await model("Mid-cut").click(); await releasedOnly();
+  assert.equal(await page.locator('[data-part="g"]').count(), 0);
+  await page.screenshot({ path: output + "/customer-special.png", fullPage: true });
+  await page.evaluate(token => sessionStorage.setItem("jidokaan-admin-token", token), adminToken);
+  const beforeBasic = requests.length;
+  await page.goto(basic); await onlyBasic();
+  assert.equal(requests.length, beforeBasic, "Basic must stay ordinary when the owner is signed in");
+  await page.goto(customer + "#key=" + shareToken); await releasedOnly();
+  assert.ok(requests.some(r => r.action === "assets" && r.shareToken === shareToken));
+  assert.ok(requests.every(r => !r.token), "Customer pages must never send a stored administrator session");
+  await page.goto(customer + "#key=" + "c".repeat(64)); await page.getByRole("alert").waitFor();
+  assert.equal(await page.locator("[data-part]").count(), 0);
+  console.log("PASS anonymous and legacy customer access, released materials only, invalid link denied");
+
+  await page.goto(base + "/admin");
+  const entry = page.getByRole("link", { name: "관리자 스페셜 시뮬레이터" });
+  await entry.waitFor();
+  const url = new URL(await entry.getAttribute("href"), base);
+  assert.equal(url.pathname, "/customize"); assert.equal(url.searchParams.get("studio"), "admin");
+  await page.goto(admin); await ready(); await noFinder();
+  await model("High-cut").click(); await ready();
+  for (const name of [...published, ...privatePatterns, "FLOWER A"])
+    assert.equal(await option("b", optionLabel(name)).count(), 1, `${name} missing from owner palette`);
+  assert.equal(await option("a", "Blue leopard").count(), 1);
+  await page.getByRole("button", { name: "공유 링크 복사" }).waitFor();
+  await option("b", "WOODLAND CAMO").click(); await ready();
   await option("c", "SILVER WEAVE").click(); await ready();
-  const downloading = page.waitForEvent("download"); await page.getByRole("button", { name: "스페셜 시안 저장", exact: true }).click();
-  await (await downloading).saveAs(output + "/admin-high.jpg");
-  await modelButton(1).click(); await ready();
+  const download = page.waitForEvent("download"); await save.click();
+  await (await download).saveAs(output + "/owner-special.jpg");
+  await model("Mid-cut").click(); await ready();
   await option("e", "RED LIZARD").click(); await ready();
   assert.equal(await page.locator('[data-part="g"]').count(), 0);
-  await page.getByRole("button", { name: "초기화", exact: true }).click(); await ready();
-  assert.equal(await option("e", "WHITE").getAttribute("aria-pressed"), "true");
-  await modelButton(0).click(); await ready();
-  await option("b", "GRAY CAMO").click(); await ready();
-  assert.deepEqual(await ordinaryDraft(), normal, "Special selections do not overwrite normal selections");
-  console.log("PASS authenticated administrator retains full catalog, high/mid selections, JPEG save and reset");
-
-  await page.evaluate(() => { sessionStorage.removeItem("jidokaan-admin-token"); window.dispatchEvent(new Event("jidokaan-admin-session-ended")); });
-  await special.waitFor({ state: "detached" }); await absentSpecial();
-  assert.equal(await option("b", "RED").getAttribute("aria-pressed"), "true", "Logout discards private draft and restores ordinary draft");
+  await model("Reset").click(); await ready();
+  assert.equal(await option("e", "White").getAttribute("aria-pressed"), "true");
+  await model("High-cut").click(); await ready();
+  assert.equal(await option("b", "WOODLAND CAMO").getAttribute("aria-pressed"), "true");
   assert.deepEqual(await ordinaryDraft(), normal);
-  await page.reload(); await option("b", "RED").waitFor(); await absentSpecial();
-  console.log("PASS logout immediately removes all special controls/assets while preserving the ordinary draft");
-
-  await page.evaluate(() => { sessionStorage.setItem("jidokaan-admin-token", "forged"); });
-  await Promise.all([page.waitForResponse(response => response.url().endsWith("/api/simulator-special") && response.status() === 401), page.reload()]);
-  await option("b", "RED").waitFor(); await absentSpecial();
-  assert.equal(requests.some(request => request.audience === "public"), false, "No anonymous/public fallback is requested");
-  assert.ok(compactRequests >= 3);
+  await page.evaluate(() => {
+    sessionStorage.removeItem("jidokaan-admin-token");
+    window.dispatchEvent(new Event("jidokaan-admin-session-ended"));
+  });
+  await save.waitFor({ state: "hidden" });
+  assert.equal(await page.locator("[data-part]").count(), 0);
+  await page.evaluate(() => sessionStorage.setItem("jidokaan-admin-token", "invalid"));
+  await page.reload(); await page.locator('a[href="/admin"]').waitFor();
+  assert.equal(await page.locator("[data-part]").count(), 0);
+  await page.goto(basic); await model("High-cut").click(); await onlyBasic();
+  assert.equal(await option("b", "Red").getAttribute("aria-pressed"), "true", "Owner/customer designs must not overwrite ordinary high-cut design");
   assert.deepEqual(errors, []);
-  console.log("PASS forged token fails closed without public fallback; no browser errors");
+  console.log("PASS verified owner-only palette, JPEG save, immediate logout and forged session denial");
 } finally { await browser.close(); }

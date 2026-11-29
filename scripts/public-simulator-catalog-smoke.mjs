@@ -1,4 +1,4 @@
-// Exercise the admin-only request handler and retained subset filtering with isolated ciphertext fixtures.
+// Exercise public and administrator catalogs using isolated ciphertext fixtures.
 // No production key, administrator session, network request or database is used.
 import assert from "node:assert/strict";
 import { createCipheriv, randomBytes } from "node:crypto";
@@ -58,7 +58,11 @@ const load = async name => {
   const dependencies = {};
   for (const match of code.matchAll(/require\("(\.[^"]+)"\)/g)) dependencies[match[1]] = match[1] === "./admin-auth.server"
     ? { assertSession: async token => { if (token !== "fixture-admin") throw Error("AUTH"); }, AUTH_HEADERS: { "cache-control": "no-store" } }
-    : await load(match[1].slice(2));
+    : match[1] === "./request-guard.server" ? {
+      // The exhaustive material/key combinations are independent catalog checks.
+      // The share suite exercises the real request protections and their limits.
+      limitRequests() {}, guardResponse: () => null, readBoundedJson: request => request.json(),
+    } : await load(match[1].slice(2));
   const module = { exports: {} }; modules[name] = module;
   new Function("require", "module", "exports", "__qaEncrypted", code)(dependency => dependencies[dependency] ?? nativeRequire(dependency), module, module.exports, encrypted);
   return module.exports;
@@ -70,7 +74,7 @@ assert.equal(lizardNames.length, 9);
 const call = body => api.handleSpecialRequest(new Request("http://fixture/api/simulator-special", {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
 }));
-const payload = async body => { const response = await call({ token: "fixture-admin", action: "assets", model: "high", ...body }); assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store"); return response.json(); };
+const payload = async body => { const response = await call({ token: body.audience === "public" ? undefined : "fixture-admin", action: "assets", model: "high", ...body }); assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store"); return response.json(); };
 const assertPublic = result => {
   assert.equal(result.audience, "public"); assert.equal(result.swatch, undefined); assert.deepEqual(result.layers, {});
   assert.deepEqual(Object.keys(result.patterns).sort(), [...policy.PUBLIC_SPECIAL_PATTERNS].sort());
@@ -135,9 +139,7 @@ try {
     for (const name of ["FLOWER B", "FLOWER C"])
       assert.notDeepEqual(flowerD, admin.patterns[name], "the tropical flower must use its own photograph");
     const shared = await payload({ token: undefined, shareToken, model });
-    assert.equal(shared.audience, "shared");
-    assert.deepEqual(shared.patterns, admin.patterns, "a verified share link receives the full material catalog on both models");
-    assert.deepEqual(shared.patterns["BLUE LEOPARD"], blueLeopard);
+    assert.deepEqual(shared, released, "legacy links and customers receive the same released materials on both models");
     assertPublic(await payload({ audience: "public", model, material: "BLUE LEOPARD" }));
     assertPublic(await payload({ audience: "public", model, material: "FLOWER D" }));
     const ornament = admin.patterns["IVORY ORNAMENT"];
@@ -205,11 +207,11 @@ try {
   const expectOnlyPhotosUnavailable = async unavailable => {
     const expected = Object.fromEntries(Object.entries(withPrivatePhotos.patterns).filter(([name]) => !unavailable.includes(name)));
     for (const model of ["high", "mid"]) {
-      for (const credentials of [{ token: "fixture-admin", audience: "admin" }, { token: undefined, shareToken }]) {
-        const fullCatalog = await payload({ ...credentials, model, compact: true });
-        assert.deepEqual(codec.expandPatternAssets(fullCatalog), expected, "a failed photo must not change any unrelated material for admin or shared access");
-        assert.ok(fullCatalog.swatch); assert.ok(Object.keys(fullCatalog.layers).length, "FLOWER A remains available");
-      }
+      const fullCatalog = await payload({ token: "fixture-admin", audience: "admin", model, compact: true });
+      assert.deepEqual(codec.expandPatternAssets(fullCatalog), expected, "a failed photo must not affect unrelated administrator materials");
+      assert.ok(fullCatalog.swatch); assert.ok(Object.keys(fullCatalog.layers).length, "FLOWER A remains available to the administrator");
+      const customerLink = await payload({ token: undefined, shareToken, model, compact: true });
+      assert.deepEqual(codec.expandPatternAssets(customerLink), priorReleasedPatterns);
       for (const material of ["FLOWER D", "IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames]) {
         const released = await payload({ audience: "public", model, material });
         assertPublic(released);
@@ -237,7 +239,7 @@ try {
     encrypted[path] = ciphertext;
   }
   assert.deepEqual((await payload({ audience: "admin" })).patterns, withPrivatePhotos.patterns);
-  console.log("PASS BLUE LEOPARD admin/shared availability, public exclusion and isolated key/pair failures on both models");
+  console.log("PASS BLUE LEOPARD administrator availability, public exclusion and isolated key/pair failures on both models");
   // Damage in one texture/swatch must not substitute or disable the other hide.
   for (const [keyName, unavailable] of [
     ["SIMULATOR_PHOTO_HIDES_KEY", ["NAVY CRACK", "REAL CROCODILE"]],
@@ -299,7 +301,7 @@ try {
   assert.deepEqual((await payload({ audience: "admin" })).patterns, withPrivatePhotos.patterns, "retained original photo is provenance only; never a fallback to the rejected crop");
   encrypted[rejectedPhotoPath] = retainedReference;
   assert.deepEqual((await payload({ audience: "admin" })).patterns, withPrivatePhotos.patterns);
-  console.log("PASS private photos including FLOWER D, compact crops, independent key failures and per-source missing/corrupt isolation for admin/shared on both models");
+  console.log("PASS private photos including FLOWER D, compact crops, independent key failures and per-source missing/corrupt isolation for both catalogs and models");
   const malformed = codec.expandPatternAssets({ patternSources: [{ texture: "source", swatch: "swatch" }], patternRefs: { "RED LIZARD": 0, "BLUE LIZARD": -1, "GREEN LIZARD": 10, "NAVY LIZARD": "0" } });
   assert.deepEqual(Object.keys(malformed), ["RED LIZARD"]);
   console.log("PASS legacy/compact round-trip, 45 public references in 10 sources, one shared lizard atlas, admin private catalog and invalid-reference rejection");
@@ -403,7 +405,7 @@ try {
   }
   assert.deepEqual((await payload({ audience: "public" })).patterns, independentCatalog);
   console.log("PASS independent black source missing/invalid key and missing/damaged pair fall back without changing other materials");
-  // Removing FLOWER A's key and cipher must not affect an authenticated subset response.
+  // Removing FLOWER A's key and cipher must not affect a customer response.
   delete process.env.SIMULATOR_SPECIAL_ASSET_KEY;
   for (const name of Object.keys(encrypted)) if (!name.includes("/material-")) delete encrypted[name];
   assertPublic(await payload({ audience: "public" }));
@@ -411,6 +413,7 @@ try {
   console.log("PASS public payload never depends on or exposes FLOWER A ciphertext");
   for (const audience of [undefined, "public", "admin", "ADMIN"]) {
     for (const token of [undefined, "", "forged"]) {
+      if (audience === "public" && token === undefined) continue;
       for (const action of ["ping", "assets"]) {
         for (const material of ["FLOWER D", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames]) {
           const denied = await call({ audience, token, action, model: "high", admin: true, material });
@@ -424,7 +427,7 @@ try {
   assert.equal((await call({ token: "fixture-admin", audience: "public", action: "assets", model: "../secret" })).status, 400);
   assert.equal((await call({ token: "fixture-admin", audience: "public", action: "publish", model: "high" })).status, 400);
   assert.equal((await call({ token: "fixture-admin", audience: "public", action: "ping" })).status, 200);
-  console.log("PASS all special API actions require administrator authentication, including public-audience requests");
+  console.log("PASS only explicitly public requests receive released assets anonymously; invalid credentials and privileged requests are denied");
   delete process.env.SIMULATOR_REFERENCE_MATERIALS_20261021_KEY;
   const noSharedReference = await payload({ audience: "public" });
   assertPublic(noSharedReference);

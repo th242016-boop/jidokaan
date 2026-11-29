@@ -5,8 +5,7 @@ import { storefrontDetailCopy, simulatorColorLabel } from "@/lib/storefront-deta
 import { storefrontProductPrice } from "@/lib/storefront-money";
 import { SimulatorShareControls } from "@/components/customizer/simulator-share-controls";
 import { checkoutEnhancementsCopy } from "@/lib/checkout-enhancements-copy";
-import { StyleFinder } from "@/components/customizer/style-finder";
-import { useSpecialSimulator } from "@/lib/use-special-simulator";
+import { useSpecialSimulator, type SimulatorEntry } from "@/lib/use-special-simulator";
 import { FLOWER_A } from "@/lib/simulator-special";
 import { isPublicSpecialPattern } from "@/lib/simulator-catalog";
 import { specialSolidColorsFor, isSpecialSolid, specialSolidPartsFor } from "@/lib/special-solids";
@@ -55,8 +54,9 @@ import { checkoutCopy } from "@/lib/checkout-copy";
 export const Route = createFileRoute("/customize")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { lang?: ReturnType<typeof requestedLocale> } => ({
+  ): { lang?: ReturnType<typeof requestedLocale>; studio?: "admin" } => ({
     lang: requestedLocale(search.lang),
+    studio: search.studio === "admin" ? "admin" : undefined,
   }),
   component: CustomizeRoutePage,
 });
@@ -69,11 +69,16 @@ function closestSize(target: string, list: readonly string[]) {
 }
 
 function CustomizeRoutePage() {
-  const { lang } = Route.useSearch();
-  return <CustomizePage lang={lang} />;
+  const { lang, studio } = Route.useSearch();
+  const entry = studio === "admin" ? "admin" : "basic";
+  return <CustomizePage key={entry} lang={lang} entry={entry} />;
 }
 
-export function CustomizePage({ lang, shareToken }: { lang?: ReturnType<typeof requestedLocale>; shareToken?: string }) {
+export function CustomizePage({ lang, entry, shareToken }: {
+  lang?: ReturnType<typeof requestedLocale>;
+  entry: SimulatorEntry;
+  shareToken?: string;
+}) {
   const locale = useStore((s) => s.locale);
   const currency = useStore((s) => s.currency);
   const shippingCountry = useStore((s) => s.shippingCountry);
@@ -102,11 +107,10 @@ export function CustomizePage({ lang, shareToken }: { lang?: ReturnType<typeof r
   const [showGuide, setShowGuide] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [showKrOrder, setShowKrOrder] = useState(false);
-  const [recommendationRevision, setRecommendationRevision] = useState(0);
   const model = modelOf(draftPartNames);
   const product = catalog.products.find((entry) => entry.id === (model === "mid" ? "drone-mid" : "drone-custom"));
   const pricedProduct = product ? specialOrderProduct(product, specialOrder) : undefined;
-  const special = useSpecialSimulator(model, draftPartNames, shareToken);
+  const special = useSpecialSimulator(model, draftPartNames, entry, shareToken);
   const [snakeSwatches, setSnakeSwatches] = useState<{ assets: typeof special.patternAssets; images: SnakeSwatches } | null>(null);
   const [lizardSwatches, setLizardSwatches] = useState<{ assets: typeof special.patternAssets; images: LizardSwatches } | null>(null);
   const beadSwatches = useMemo(() => special.enabled && model === "high"
@@ -171,21 +175,22 @@ export function CustomizePage({ lang, shareToken }: { lang?: ReturnType<typeof r
   }
 
   function handleReset() {
-    setRecommendationRevision(value => value + 1);
     if (special.enabled) special.reset();
     else resetDraftColors();
     setShowKrOrder(false);
     toast.success(dict.custom.resetToast);
   }
 
-  if (shareToken !== undefined && !special.available) {
+  if (entry !== "basic" && !special.available) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-white px-6 text-center text-black">
         <LocaleSync requestedLocale={lang} />
         <div className="max-w-sm">
           <h1 className="text-2xl font-black tracking-wide">JIDOKAAN</h1>
           <p role={special.accessChecked ? "alert" : "status"} className="mt-4 text-sm text-neutral-600">
-            {special.accessChecked ? copy.invalidLink : copy.loading}
+            {!special.accessChecked ? copy.loading : entry === "admin" ? (
+              <Link to="/admin" className="underline">{dict.login.title}</Link>
+            ) : shareToken ? copy.invalidLink : copy.materialError}
           </p>
         </div>
       </main>
@@ -231,7 +236,9 @@ export function CustomizePage({ lang, shareToken }: { lang?: ReturnType<typeof r
               <h1 className="m-0 text-2xl font-black tracking-[1px] text-black uppercase">
                 JIDOKAAN
               </h1>
-              <p className="mt-0.5 mb-0 text-[11px] font-medium text-[#999]">{dict.home.studioLabel}</p>
+              <p className="mt-0.5 mb-0 text-[11px] font-medium text-[#999]">
+                {entry === "admin" ? "관리자 스페셜 시뮬레이터" : entry === "customer" ? `${dict.home.studioLabel} · ${copy.special}` : dict.home.studioLabel}
+              </p>
             </div>
             <div className="flex flex-col items-end gap-2">
               <div
@@ -257,14 +264,6 @@ export function CustomizePage({ lang, shareToken }: { lang?: ReturnType<typeof r
                     {value === "high" ? copy.modelHigh : copy.modelMid}
                   </button>
                 ))}
-                {special.available && (
-                  <button
-                    type="button"
-                    aria-pressed={special.enabled}
-                    onClick={() => { special.toggle(); setShowKrOrder(false); }}
-                    className={cn("min-h-11 rounded-md px-3 text-sm font-bold", special.enabled ? "bg-black text-white" : "text-black hover:bg-neutral-100")}
-                  >{copy.special}</button>
-                )}
               </div>
               <button
                 type="button"
@@ -292,17 +291,6 @@ export function CustomizePage({ lang, shareToken }: { lang?: ReturnType<typeof r
             squeeze the palette out of a short portrait or landscape viewport. */}
         <div className="min-h-0 flex-none lg:flex-1 lg:overflow-y-auto">
           <div className="px-3 pt-3 pb-5 md:px-5 md:pt-5 md:pb-8">
-            {/* Keep recommendations private until the owner approves public launch. */}
-            {special.accessChecked && special.canUsePrivateCatalog && (
-              <StyleFinder
-                key={`${model}-${special.enabled}-${special.isAdmin}-${special.canUsePrivateCatalog}-${recommendationRevision}`}
-                model={model}
-                locale={locale}
-                special={special}
-                disabled={savingSpecial || confirming}
-                onApplied={() => { setShowKrOrder(false); setShowGuide(false); }}
-              />
-            )}
             {PICKABLE_PARTS.length === 0 ? (
               <p className="text-sm leading-relaxed text-neutral-500">
                 {copy.loading}

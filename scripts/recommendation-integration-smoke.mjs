@@ -142,8 +142,8 @@ try {
     document: { hidden: false, addEventListener: listen, removeEventListener: unlisten },
     fetch: async (_url, request) => {
       const body = JSON.parse(request.body);
-      return { ok: authenticated || Boolean(body.shareToken), status: authenticated ? 200 : 401,
-        json: async () => ({ audience: body.shareToken ? "shared" : "admin",
+      return { ok: authenticated && body.token === "test-admin", status: authenticated ? 200 : 401,
+        json: async () => ({ audience: "admin",
           layers: { b: "flower-b", c: "flower-c" },
           patterns: { "FLOWER B": { texture: "pattern-texture", swatch: "pattern-swatch" } } }) };
     },
@@ -151,7 +151,7 @@ try {
   function createHarness() {
     return {
       index: 0, slots: [], effects: [], dirty: true,
-      props: ["high", sim.defaultPartNames(), undefined], result: null,
+      props: ["high", sim.defaultPartNames(), "admin"], result: null,
       render() { active = this; this.index = 0; this.effects = []; this.dirty = false; this.result = module.exports.useSpecialSimulator(...this.props); },
       async settle() {
         for (let iteration = 0; iteration < 15; iteration++) {
@@ -166,8 +166,7 @@ try {
   }
   const hook = createHarness();
   await hook.settle();
-  assert.equal(hook.result.snapshotDraft(), null);
-  await hook.call("toggle");
+  assert.equal(hook.result.isAdmin, true);
   assert.equal(hook.result.assetsReady, true);
   const visibleDraft = result => plain({ names: result.names, flowers: result.flowers, solids: result.solids,
     patterns: result.patterns, mesh: result.mesh, laces: result.laces, beads: result.beads });
@@ -206,7 +205,7 @@ try {
   });
   await check("old callbacks and undo handles cannot cross model or mode changes", async () => {
     const stale = hook.result, snapshot = stale.snapshotDraft();
-    hook.props = ["mid", { ...sim.defaultPartNames(), model: "mid" }, undefined]; hook.dirty = true;
+    hook.props = ["mid", { ...sim.defaultPartNames(), model: "mid" }, "admin"]; hook.dirty = true;
     await hook.settle();
     assert.equal(stale.applyRecommendation(red, "WHITE", "WHITE"), false);
     assert.equal(hook.result.restoreDraft(snapshot), false);

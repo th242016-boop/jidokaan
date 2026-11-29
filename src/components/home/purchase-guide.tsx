@@ -23,17 +23,13 @@ export function PurchaseGuide() {
   const setCountry = useStore((s) => s.setShippingCountry);
   // Each home visit starts at the standard tier, independently of a saved draft.
   // Country/language changes on this page retain the customer's current choice.
-  const [specialOrder, setSelectedSpecialOrder] = useState(false);
+  const [specialOrder, setSpecialOrder] = useState(false);
   const setDraftSpecialOrder = useStore((s) => s.setDraftSpecialOrder);
-  const setSpecialOrder = (selected: boolean) => {
-    setSelectedSpecialOrder(selected);
-    setDraftSpecialOrder(selected);
-  };
   useEffect(() => {
     setDraftSpecialOrder(false);
     const onPageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      setSelectedSpecialOrder(false);
+      setSpecialOrder(false);
       setDraftSpecialOrder(false);
     };
     window.addEventListener("pageshow", onPageShow);
@@ -162,7 +158,7 @@ export function PurchaseGuide() {
         <div className="purchase-guide-actions">
           <Link
             className="purchase-guide-start"
-            to="/customize"
+            to={specialOrder ? "/special" : "/customize"}
             search={{ lang: locale }}
             onClick={() => setDraftSpecialOrder(specialOrder)}
           >

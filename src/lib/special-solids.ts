@@ -81,9 +81,10 @@ export function loadGrayPatent(url: string): Promise<string> {
   return loadSolidPatent(url, "GRAY");
 }
 
-export async function loadSpecialSolidLayers(model: BootModel, signal?: AbortSignal): Promise<SpecialSolidLayers> {
+export async function loadSpecialSolidLayers(model: BootModel, signal?: AbortSignal, canUsePrivateCatalog = true): Promise<SpecialSolidLayers> {
   const result: SpecialSolidLayers = {};
   for (const color of ["GRAY", "IVORY"] as const) {
+    if (!canUsePrivateCatalog && !isPublicSpecialSolid(color)) continue;
     const layers: PartLayers = {};
     for (const part of [...specialSolidPartsFor(model), "l" as const]) {
       if (signal?.aborted) throw new Error("SPECIAL_SOLID_ABORTED");
