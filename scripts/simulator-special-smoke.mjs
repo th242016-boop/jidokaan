@@ -197,10 +197,16 @@ try {
       if (model === "mid") assert.equal(design.completeDesign({ ...initial, g: "AQUA" }), null);
     }
   });
-  await check("special GRAY and IVORY stay separate, replace FLOWER, and follow hidden line linkage", async () => {
+  await check("audience-specific enamel dyes replace FLOWER and follow hidden line linkage", async () => {
     assert.deepEqual(solids.SPECIAL_SOLID_COLORS.map(color => color.name), ["GRAY", "IVORY"]);
-    assert.deepEqual(solids.specialSolidColorsFor(false).map(color => color.name), ["GRAY"], "historical public Special remains limited to the existing gray dye");
-    assert.deepEqual(solids.specialSolidColorsFor(true).map(color => color.name), ["GRAY", "IVORY"], "admin and shared studio receive the new enamel dye");
+    const neon = "NEON YELLOW-LIME";
+    assert.deepEqual(solids.specialSolidColorsFor(false).map(color => color.name), ["GRAY", neon], "only the approved fluorescent is added to customer enamel");
+    const swatch = solids.specialSolidColorsFor(false).find(color => color.name === neon);
+    for (const color of ["YELLOW", "GREEN"]) assert.notEqual(swatch.color, sim.colorByName(color).color);
+    assert.ok(!sim.FULL_COLORS.some(color => color.name === neon), "ordinary color list unchanged");
+    assert.equal(solids.isPublicSpecialSolid(neon), true);
+    assert.equal(solids.isSpecialSolidAvailable(neon, true), false);
+    assert.deepEqual(solids.specialSolidColorsFor(true).map(color => color.name), ["GRAY", "IVORY"], "the previous admin enamel palette stays identical");
     assert.equal(solids.isPublicSpecialSolid("GRAY"), true);
     for (const denied of ["IVORY", "FUTURE COLOR", "gray", ""])
       assert.equal(solids.isPublicSpecialSolid(denied), false, "unknown and private dyes cannot enter the public subset");
@@ -209,10 +215,10 @@ try {
       const supported = solids.specialSolidPartsFor(model);
       assert.equal(supported.length, model === "high" ? 9 : 8);
       assert.equal(supported.includes("g"), model === "high");
-      const layers = Object.fromEntries(["GRAY", "IVORY"].map(color => [color,
+      const layers = Object.fromEntries(["GRAY", "IVORY", neon].map(color => [color,
         Object.fromEntries([...supported, "l"].map(part => [part, `${color}-${part}`])),
       ]));
-      for (const color of ["GRAY", "IVORY"]) {
+      for (const color of ["GRAY", "IVORY", neon]) {
         for (const part of supported) {
           const solid = special.selectSpecial(initial, part, color);
           assert.equal(solid.solids[part], color);

@@ -1,16 +1,21 @@
 import { colorByName, partsForModel, photoLayerFor, type BootModel, type ColorOpt, type PartId } from "./simulator-config";
 
-export type SpecialSolid = "GRAY" | "IVORY";
-export const SPECIAL_SOLID_COLORS: ColorOpt[] = [
-  colorByName("GRAY")!,
+const STUDIO_SOLIDS = ["GRAY", "IVORY"] as const;
+const CUSTOMER_SOLIDS = ["GRAY", "NEON YELLOW-LIME"] as const;
+export type SpecialSolid = typeof STUDIO_SOLIDS[number] | typeof CUSTOMER_SOLIDS[number];
+const colors: Record<SpecialSolid, ColorOpt> = {
+  GRAY: colorByName("GRAY")!,
   // Warm cream from the jacket reference; neutral highlights remain white.
-  { name: "IVORY", color: "#f8edd9", isBright: true },
-];
-export const isSpecialSolid = (name: string): name is SpecialSolid => name === "GRAY" || name === "IVORY";
-// Keep new dyes private even if the historical public Special subset returns.
-export const isPublicSpecialSolid = (name: string): boolean => name === "GRAY";
-export const specialSolidColorsFor = (canUsePrivateCatalog: boolean): ColorOpt[] =>
-  SPECIAL_SOLID_COLORS.filter(color => canUsePrivateCatalog || isPublicSpecialSolid(color.name));
+  IVORY: { name: "IVORY", color: "#f8edd9", isBright: true },
+  "NEON YELLOW-LIME": { name: "NEON YELLOW-LIME", color: "#eaff06", isBright: true },
+};
+const solidNamesFor = (privateStudio: boolean): readonly SpecialSolid[] => privateStudio ? STUDIO_SOLIDS : CUSTOMER_SOLIDS;
+export const isSpecialSolid = (name: string): name is SpecialSolid => Object.hasOwn(colors, name);
+export const isSpecialSolidAvailable = (name: string, privateStudio: boolean): boolean =>
+  isSpecialSolid(name) && solidNamesFor(privateStudio).includes(name);
+export const isPublicSpecialSolid = (name: string): boolean => isSpecialSolidAvailable(name, false);
+export const specialSolidColorsFor = (privateStudio: boolean): ColorOpt[] => solidNamesFor(privateStudio).map(name => colors[name]);
+export const SPECIAL_SOLID_COLORS = specialSolidColorsFor(true);
 export const specialSolidPartsFor = (model: BootModel): PartId[] =>
   partsForModel({ model }).filter(part => part.type === "full" && part.id !== "l").map(part => part.id);
 type PartLayers = Partial<Record<PartId, string>>;
@@ -18,6 +23,8 @@ export type SpecialSolidLayers = Partial<Record<SpecialSolid, PartLayers>>;
 const PATENT_RGB: Record<SpecialSolid, readonly [number, number, number]> = {
   GRAY: [122, 125, 132],
   IVORY: [248, 237, 217],
+  // Reference enamel: (R-B)/(G-B) ≈ 0.915 once white reflections are removed.
+  "NEON YELLOW-LIME": [234, 255, 6],
 };
 
 /** Preserve the source's exact alpha, shading, stitching and specular highlights.
@@ -32,15 +39,15 @@ export function renderSolidPatent(source: ImageData, color: SpecialSolid): Image
     if (!source.data[i + 3]) continue;
     const neutral = Math.min(source.data[i], source.data[i + 1], source.data[i + 2]);
     let diffuse = Math.max(0, source.data[i] - neutral);
-    if (color === "IVORY" && diffuse > 0) {
-      // Pale enamel returns more diffuse light than the photographed red dye.
+    if ((color === "IVORY" || color === "NEON YELLOW-LIME") && diffuse > 0) {
+      // Light and fluorescent pigments return more diffuse light than the red dye.
       // Lift its midtones without tinting neutral reflections or opening the
       // deepest seam shadows. The GRAY transfer remains byte-for-byte intact.
       const capacity = 255 - neutral;
       const shade = diffuse / capacity;
       const shoulder = Math.max(0, Math.min(1, (shade - 0.15) / 0.35));
       const weight = shoulder * shoulder * (3 - 2 * shoulder);
-      diffuse += (capacity * Math.pow(shade, 0.62) - diffuse) * weight;
+      diffuse += (capacity * Math.pow(shade, color === "IVORY" ? 0.62 : 0.85) - diffuse) * weight;
     }
     for (let c = 0; c < 3; c++) result.data[i + c] = Math.round(neutral + diffuse * pigment[c] / 255);
   }
@@ -51,8 +58,7 @@ export function renderGrayPatent(source: ImageData): ImageData {
   return renderSolidPatent(source, "GRAY");
 }
 
-// At most 2 colors × (10 high-cut sources + 3 mid-cut replacements). Cache
-// encoded layers, not full-size decoded images, to keep phone memory bounded.
+// Each studio loads two dyes, caching encoded layers rather than decoded images.
 const layerCache = new Map<string, Promise<string>>();
 export function loadSolidPatent(url: string, color: SpecialSolid): Promise<string> {
   const key = `${color}:${url}`;
@@ -83,8 +89,7 @@ export function loadGrayPatent(url: string): Promise<string> {
 
 export async function loadSpecialSolidLayers(model: BootModel, signal?: AbortSignal, canUsePrivateCatalog = true): Promise<SpecialSolidLayers> {
   const result: SpecialSolidLayers = {};
-  for (const color of ["GRAY", "IVORY"] as const) {
-    if (!canUsePrivateCatalog && !isPublicSpecialSolid(color)) continue;
+  for (const color of solidNamesFor(canUsePrivateCatalog)) {
     const layers: PartLayers = {};
     for (const part of [...specialSolidPartsFor(model), "l" as const]) {
       if (signal?.aborted) throw new Error("SPECIAL_SOLID_ABORTED");

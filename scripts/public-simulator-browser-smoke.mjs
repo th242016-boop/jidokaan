@@ -17,7 +17,12 @@ async function loadPolicy(name) {
 const { PUBLIC_SPECIAL_PATTERNS } = await loadPolicy("simulator-catalog");
 const { compactPatternAssets } = await loadPolicy("pattern-asset-wire");
 const published = new Set(PUBLIC_SPECIAL_PATTERNS);
-const privatePatterns = ["GRAY CAMO", "WOODLAND CAMO", "WHITE PYTHON", "BLUE LEOPARD", "FLOWER D"];
+// These stay available to the owner even though the customer now sees only
+// the black and white lizards and no silver weave. Populate them in the
+// synthetic owner catalog independently of the current publication policy.
+const retiredFromCustomer = ["SILVER WEAVE", "RED LIZARD", "ORANGE LIZARD", "YELLOW LIZARD",
+  "GREEN LIZARD", "BLUE LIZARD", "NAVY LIZARD", "PURPLE LIZARD"];
+const privatePatterns = ["GRAY CAMO", "WOODLAND CAMO", "WHITE PYTHON", "BLUE LEOPARD", "FLOWER D", ...retiredFromCustomer];
 const optionLabel = name => ({ "WHITE PYTHON": "화이트 뱀피", "BLUE LEOPARD": "블루레오파드", "BLACK SNAKE": "BLACK LIZARD", "WHITE SNAKE": "WHITE LIZARD" })[name] || name;
 const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMIcDD4DwADZAHAHYn3YwAAAABJRU5ErkJggg==";
 const fixture = process.env.PATTERN_TEST_ASSETS_JSON
@@ -25,6 +30,10 @@ const fixture = process.env.PATTERN_TEST_ASSETS_JSON
   : { patterns: {} };
 for (const name of [...published, ...privatePatterns]) fixture.patterns[name] ??= { texture: image, swatch: image };
 const storeCatalog = JSON.parse(await readFile(new URL("./fixtures/public-catalog-20261115.json", import.meta.url), "utf8"));
+// The quote fixture keeps only order inputs. Supply the empty storefront metadata
+// that real catalog responses also carry so the homepage renders in this UI test.
+const browserCatalog = { ...storeCatalog, hasPin: true, company: [], support: [], seo: {}, notice: { enabled: false, text: "" },
+  products: storeCatalog.products.map(product => ({ colors: [], ...product })) };
 const output = process.env.PATTERN_TEST_OUTPUT || "/tmp/jidokaan-simulator-qa";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, headless: true, args: ["--no-sandbox"] });
@@ -35,7 +44,7 @@ try {
   const adminToken = "fixture-only-local-owner", shareToken = "a".repeat(64);
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-  await page.route(base + "/api/catalog", route => route.fulfill({ json: { ...storeCatalog, hasPin: true } }));
+  await page.route(base + "/api/catalog", route => route.fulfill({ json: browserCatalog }));
   await page.route(base + "/api/simulator-special", async route => {
     const body = route.request().postDataJSON();
     requests.push(body);
@@ -54,6 +63,7 @@ try {
   const option = (part, label) => page.locator(`[data-part="${part}"]`).getByTitle(label, { exact: true });
   const model = name => page.getByRole("button", { name, exact: true });
   const save = model("Save special design");
+  const neon = "Neon yellow-lime";
   const ready = async () => {
     await save.waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Save special design" && !b.disabled));
@@ -62,6 +72,7 @@ try {
   const onlyBasic = async () => {
     await option("b", "Red").waitFor();
     assert.equal(await save.count(), 0);
+    assert.equal(await page.getByTitle(neon, { exact: true }).count(), 0);
     assert.equal(await option("b", "FLOWER B").count(), 0);
     assert.equal(await option("b", "FLOWER A").count(), 0);
     await noFinder();
@@ -69,11 +80,45 @@ try {
   const releasedOnly = async () => {
     await ready(); await noFinder();
     for (const name of published) assert.equal(await option("b", optionLabel(name)).count(), 1, `${name} missing from customer palette`);
+    for (const name of ["BLACK LIZARD", "WHITE LIZARD", "NATURAL SNAKE", "GREEN SNAKE", "MICRO HOUNDSTOOTH"])
+      assert.equal(await option("b", name).count(), 1, `${name} must stay in the customer palette`);
+    for (const name of retiredFromCustomer)
+      assert.equal(await page.locator("[data-part]").getByTitle(name, { exact: true }).count(), 0, `${name} is still offered to a customer`);
     for (const name of [...privatePatterns, "FLOWER A", "IVORY"])
       assert.equal(await option("b", optionLabel(name)).count(), 0, `${name} appears in the customer palette`);
     assert.equal(await option("a", "Blue leopard").count(), 0);
     assert.equal(await page.getByRole("button", { name: "공유 링크 복사" }).count(), 0);
   };
+  async function checkNeon(modelName, partCount) {
+    assert.equal(await page.getByTitle(neon, { exact: true }).count(), partCount);
+    assert.equal(await option("b", neon).evaluate(el => el.style.backgroundColor), "rgb(234, 255, 6)");
+    for (const part of ["a", "laces", "beads", "k"])
+      assert.equal(await option(part, neon).count(), 0);
+    // Combine the toe, heel and cuff leathers around the untouched mesh.
+    for (const part of ["b", "c", "f"]) {
+      await option(part, neon).click(); await ready();
+      assert.equal(await option(part, neon).getAttribute("aria-pressed"), "true");
+    }
+    const download = page.waitForEvent("download"); await save.click();
+    const file = output + "/customer-neon-" + modelName + ".jpg";
+    await (await download).saveAs(file);
+    const jpeg = await readFile(file);
+    assert.deepEqual(Array.from(jpeg.subarray(0, 2)), [255, 216]);
+    const pixels = await page.evaluate(async b64 => {
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+      const canvas = document.createElement("canvas"); canvas.width = bitmap.width; canvas.height = bitmap.height;
+      const context = canvas.getContext("2d"); context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+        if (g > 130 && r > 100 && b < 0.61 * g && r > b * 1.35 && Math.abs(g - r) < 135) count++;
+      }
+      return count;
+    }, jpeg.toString("base64"));
+    assert.ok(pixels > 1500, modelName + ": JPEG does not show a neon leather panel");
+  }
   const assertDestination = async (link, path) => assert.equal(new URL(await link.getAttribute("href"), base).pathname, path);
   const home = base + "/?lang=en";
   const basic = base + "/customize?lang=en";
@@ -106,8 +151,10 @@ try {
   console.log("PASS standard/special homepage CTAs, basic high/mid, persisted normal draft and finder removal");
 
   await page.goto(customer); await releasedOnly();
+  await model("High-cut").click(); await ready(); await checkNeon("high", 9);
   await option("b", "FLOWER B").click(); await ready();
   await model("Mid-cut").click(); await releasedOnly();
+  await checkNeon("mid", 8);
   assert.equal(await page.locator('[data-part="g"]').count(), 0);
   await page.screenshot({ path: output + "/customer-special.png", fullPage: true });
   await page.evaluate(token => sessionStorage.setItem("jidokaan-admin-token", token), adminToken);
@@ -115,6 +162,7 @@ try {
   await page.goto(basic); await onlyBasic();
   assert.equal(requests.length, beforeBasic, "Basic must stay ordinary when the owner is signed in");
   await page.goto(customer + "#key=" + shareToken); await releasedOnly();
+  assert.equal(await option("b", neon).count(), 1);
   assert.ok(requests.some(r => r.action === "assets" && r.shareToken === shareToken));
   assert.ok(requests.every(r => !r.token), "Customer pages must never send a stored administrator session");
   await page.goto(customer + "#key=" + "c".repeat(64)); await page.getByRole("alert").waitFor();
@@ -128,6 +176,7 @@ try {
   assert.equal(url.pathname, "/customize"); assert.equal(url.searchParams.get("studio"), "admin");
   await page.goto(admin); await ready(); await noFinder();
   await model("High-cut").click(); await ready();
+  assert.equal(await page.getByTitle(neon, { exact: true }).count(), 0);
   for (const name of [...published, ...privatePatterns, "FLOWER A"])
     assert.equal(await option("b", optionLabel(name)).count(), 1, `${name} missing from owner palette`);
   assert.equal(await option("a", "Blue leopard").count(), 1);
@@ -137,6 +186,8 @@ try {
   const download = page.waitForEvent("download"); await save.click();
   await (await download).saveAs(output + "/owner-special.jpg");
   await model("Mid-cut").click(); await ready();
+  assert.equal(await page.getByTitle(neon, { exact: true }).count(), 0);
+  for (const name of retiredFromCustomer) assert.equal(await option("b", name).count(), 1);
   await option("e", "RED LIZARD").click(); await ready();
   assert.equal(await page.locator('[data-part="g"]').count(), 0);
   await model("Reset").click(); await ready();
@@ -221,7 +272,9 @@ try {
         assert.ok(label.x + label.width <= group.x + 1 && label.y < group.y + group.height && group.y < label.y + label.height);
         assert.equal(await studioLabel.evaluate(el => !!el.closest('button,a,[role="button"],[tabindex="0"]')), false);
       }
-      await option("a", "레드").waitFor();
+      // The lace group is nested inside A; check the mesh swatch itself.
+      await page.locator('[data-part="a"] > .grid button[title="레드"]').waitFor();
+      await option("b", "형광 옐로라임").waitFor();
       await page.getByRole("group", { name: "신발끈" }).waitFor();
       const flower = option("b", "FLOWER B");
       await flower.click(); assert.equal(await flower.getAttribute("aria-pressed"), "true");

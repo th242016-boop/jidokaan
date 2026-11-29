@@ -60,22 +60,22 @@ export function productCategoryLabel(id: string, name: string, locale: string) {
 }
 
 const extraColors: Record<string,string[]> = {
-  en: ["Orange","Yellow","Green","Purple","Mint","Aqua","Pink","Sky blue","Gray","Hot pink"],
-  ko: ["오렌지","옐로우","그린","퍼플","민트","아쿠아","핑크","스카이블루","그레이","핫핑크"],
-  ja: ["オレンジ","イエロー","グリーン","パープル","ミント","アクア","ピンク","スカイブルー","グレー","ホットピンク"],
-  zh: ["橙色","黄色","绿色","紫色","薄荷绿","水蓝色","粉色","天蓝色","灰色","亮粉色"],
-  "zh-Hant": ["橙色","黃色","綠色","紫色","薄荷綠","水藍色","粉色","天藍色","灰色","亮粉色"],
-  es: ["Naranja","Amarillo","Verde","Morado","Menta","Aguamarina","Rosa","Azul cielo","Gris","Rosa intenso"],
-  fr: ["Orange","Jaune","Vert","Violet","Menthe","Aqua","Rose","Bleu ciel","Gris","Rose vif"],
-  de: ["Orange","Gelb","Grün","Violett","Mint","Aqua","Rosa","Himmelblau","Grau","Pink"],
-  it: ["Arancione","Giallo","Verde","Viola","Menta","Acqua","Rosa","Azzurro cielo","Grigio","Rosa acceso"],
-  pt: ["Laranja","Amarelo","Verde","Roxo","Menta","Água","Rosa","Azul-celeste","Cinza","Rosa-choque"],
-  ru: ["Оранжевый","Жёлтый","Зелёный","Фиолетовый","Мятный","Аквамарин","Розовый","Небесно-голубой","Серый","Ярко-розовый"],
-  tr: ["Turuncu","Sarı","Yeşil","Mor","Nane","Turkuaz","Pembe","Gök mavisi","Gri","Canlı pembe"],
-  uz: ["To‘q sariq","Sariq","Yashil","Binafsha","Yalpiz","Moviy","Pushti","Osmonrang","Kulrang","Yorqin pushti"],
-  th: ["ส้ม","เหลือง","เขียว","ม่วง","มิ้นต์","ฟ้าอมเขียว","ชมพู","ฟ้า","เทา","ชมพูสด"],
-  hi: ["नारंगी","पीला","हरा","बैंगनी","मिंट","एक्वा","गुलाबी","आसमानी","धूसर","चटक गुलाबी"],
-  tl: ["Kahel","Dilaw","Berde","Lila","Mint","Aqua","Rosas","Asul na langit","Abo","Matingkad na rosas"],
+  en: ["Orange","Yellow","Green","Purple","Mint","Aqua","Pink","Sky blue","Gray","Hot pink","Neon yellow-lime"],
+  ko: ["오렌지","옐로우","그린","퍼플","민트","아쿠아","핑크","스카이블루","그레이","핫핑크","형광 옐로라임"],
+  ja: ["オレンジ","イエロー","グリーン","パープル","ミント","アクア","ピンク","スカイブルー","グレー","ホットピンク","蛍光イエローライム"],
+  zh: ["橙色","黄色","绿色","紫色","薄荷绿","水蓝色","粉色","天蓝色","灰色","亮粉色","荧光黄绿色"],
+  "zh-Hant": ["橙色","黃色","綠色","紫色","薄荷綠","水藍色","粉色","天藍色","灰色","亮粉色","螢光黃綠色"],
+  es: ["Naranja","Amarillo","Verde","Morado","Menta","Aguamarina","Rosa","Azul cielo","Gris","Rosa intenso","Amarillo lima neón"],
+  fr: ["Orange","Jaune","Vert","Violet","Menthe","Aqua","Rose","Bleu ciel","Gris","Rose vif","Jaune citron vert fluo"],
+  de: ["Orange","Gelb","Grün","Violett","Mint","Aqua","Rosa","Himmelblau","Grau","Pink","Neon-Limettengelb"],
+  it: ["Arancione","Giallo","Verde","Viola","Menta","Acqua","Rosa","Azzurro cielo","Grigio","Rosa acceso","Giallo lime fluo"],
+  pt: ["Laranja","Amarelo","Verde","Roxo","Menta","Água","Rosa","Azul-celeste","Cinza","Rosa-choque","Amarelo-lima neon"],
+  ru: ["Оранжевый","Жёлтый","Зелёный","Фиолетовый","Мятный","Аквамарин","Розовый","Небесно-голубой","Серый","Ярко-розовый","Неоновый жёлто-лаймовый"],
+  tr: ["Turuncu","Sarı","Yeşil","Mor","Nane","Turkuaz","Pembe","Gök mavisi","Gri","Canlı pembe","Neon limon sarısı"],
+  uz: ["To‘q sariq","Sariq","Yashil","Binafsha","Yalpiz","Moviy","Pushti","Osmonrang","Kulrang","Yorqin pushti","Neon sariq-yashil"],
+  th: ["ส้ม","เหลือง","เขียว","ม่วง","มิ้นต์","ฟ้าอมเขียว","ชมพู","ฟ้า","เทา","ชมพูสด","เหลืองมะนาวนีออน"],
+  hi: ["नारंगी","पीला","हरा","बैंगनी","मिंट","एक्वा","गुलाबी","आसमानी","धूसर","चटक गुलाबी","नियॉन लाइम येलो"],
+  tl: ["Kahel","Dilaw","Berde","Lila","Mint","Aqua","Rosas","Asul na langit","Abo","Matingkad na rosas","Neon na dilaw-dayap"],
 };
 export function simulatorColorLabel(name: string, locale: string) {
   if (name === "NONE") return storefrontDetailCopy(locale).none;

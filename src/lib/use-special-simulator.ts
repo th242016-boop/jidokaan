@@ -7,7 +7,7 @@ import { MESH_COLORS, LACE_COLORS, type MeshColor, type LaceColor } from "./mesh
 import type { BeadSelection } from "./bead-material";
 import { useMeshLaces } from "./use-mesh-laces";
 import { useSpecialSolids } from "./use-special-solids";
-import { isSpecialSolid, isPublicSpecialSolid } from "./special-solids";
+import { isSpecialSolid, isSpecialSolidAvailable } from "./special-solids";
 import { isSpecialPattern } from "./special-patterns";
 import { useSpecialPatterns } from "./use-special-patterns";
 import { isPublicSpecialPattern, type SimulatorAudience } from "./simulator-catalog";
@@ -261,7 +261,8 @@ export function useSpecialSimulator(
       updateDraft(current => selectBeads(current, color));
     },
     select: (part: PartId, name: string) => {
-      if (audience === "public" && (name === FLOWER_A || (isSpecialPattern(name) && !isPublicSpecialPattern(name)) || (isSpecialSolid(name) && !isPublicSpecialSolid(name)))) return;
+      if (audience === "public" && (name === FLOWER_A || (isSpecialPattern(name) && !isPublicSpecialPattern(name)))) return;
+      if (isSpecialSolid(name) && !isSpecialSolidAvailable(name, audience === "admin")) return;
       if (!currentAssets || busy || (isSpecialSolid(name) && !solids.ready) || (isSpecialPattern(name) && !currentAssets.patterns?.[name])) return;
       updateDraft(current => selectSpecial(current, part, name));
     },

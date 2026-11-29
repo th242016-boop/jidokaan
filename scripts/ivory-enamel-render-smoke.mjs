@@ -44,6 +44,17 @@ const fixture = new ImageData(new Uint8ClampedArray([
   255, 0, 0, 255, 160, 0, 0, 255, 255, 180, 180, 255,
   245, 245, 245, 255, 8, 8, 8, 255, 230, 10, 20, 63, 42, 84, 126, 0,
 ]), 7, 1);
+const neon = "NEON YELLOW-LIME";
+const tintedNeon = solids.renderSolidPatent(fixture, neon);
+const [r, g, b] = tintedNeon.data;
+assert.ok(g > r && r > 190 && g > 240 && b < 50, "a bright yellow-lime between green and yellow");
+const neonHue = 60 * (2 + (b - r) / (g - b));
+assert.ok(neonHue >= 62 && neonHue <= 68, "close to the supplied yellow-lime panels, around 65 degrees");
+assert.ok(tintedNeon.data[4] < r && tintedNeon.data[5] < g, "preserve folds in the dye");
+for (const pixel of [3, 4, 6])
+  assert.deepEqual(tintedNeon.data.slice(pixel * 4, pixel * 4 + 4), fixture.data.slice(pixel * 4, pixel * 4 + 4),
+    "neutral highlights, shadow stitches and transparent pixels stay untouched");
+assert.equal(tintedNeon.data[23], fixture.data[23], "partially transparent edge stays intact");
 const tinted = solids.renderSolidPatent(fixture, "IVORY");
 assert.deepEqual([...tinted.data.slice(0, 4)], [248, 237, 217, 255], "brighter warm ivory pigment");
 assert.ok(tinted.data[4] > 180, "ivory midtones stay bright instead of inheriting dark red dye");
@@ -63,8 +74,10 @@ for (const model of ["high", "mid"]) {
   assert.equal(parts.length, model === "high" ? 9 : 8);
   assert.equal(parts.includes("g"), model === "high");
   const customerLayers = await solids.loadSpecialSolidLayers(model, undefined, false);
-  assert.deepEqual(Object.keys(customerLayers), ["GRAY"], "Customer rendering only loads the published dye");
+  assert.deepEqual(Object.keys(customerLayers), ["GRAY", neon], "customer rendering loads only its published dyes");
+  assert.deepEqual(Object.keys(customerLayers[neon]).sort(), [...parts, "l"].sort(), "all eligible parts plus the linked trim have a fluorescent layer");
   const layers = await solids.loadSpecialSolidLayers(model);
+  assert.deepEqual(Object.keys(layers), ["GRAY", "IVORY"], "studio does not gain the customer enamel");
   assert.deepEqual((await solids.loadSpecialSolidLayers(model, undefined, false)), customerLayers,
     "Opening the customer simulator after an admin render must keep the customer-only layers");
   const composite = createCanvas(1424, 1392), ctx = composite.getContext("2d");
@@ -73,9 +86,13 @@ for (const model of ["high", "mid"]) {
     const source = pixels(await decode(config.photoLayerFor(part, "RED", { model })));
     const image = await decode(layers.IVORY[part]), actual = pixels(image);
     const gray = solids.renderGrayPatent(source);
+    const neonImage = pixels(await decode(customerLayers[neon][part]));
+    let limePixels = 0;
     let covered = 0, low = 255, high = 0, warm = 0, beforeLuma = 0, afterLuma = 0;
     for (let i = 0; i < source.data.length; i += 4) {
       assert.equal(actual.data[i + 3], source.data[i + 3], `${model}:${part} alpha`);
+      if (neonImage.data[i + 3] !== source.data[i + 3]) throw new Error(`${model}:${part} changed the fluorescent panel edge`);
+      if (neonImage.data[i + 3] > 250 && neonImage.data[i + 1] > neonImage.data[i] && neonImage.data[i] - neonImage.data[i + 2] > 50) limePixels++;
       const neutral = Math.min(...source.data.slice(i, i + 3));
       const diffuse = Math.max(0, source.data[i] - neutral);
       if (source.data[i + 3]) for (let c = 0; c < 3; c++)
@@ -89,15 +106,16 @@ for (const model of ["high", "mid"]) {
         afterLuma += actual.data[i + c] * weight;
       }
     }
+    assert.ok(limePixels / covered > 0.15, `${model}:${part} has visible yellow-lime pigment in the actual photo`);
     assert.ok(high - low > 20, "retain highlight and shadow range");
     assert.ok(warm / covered > 0.15, "ivory distinguishable from white");
     assert.notEqual(layers.IVORY[part], layers.GRAY[part], "cache must distinguish colors");
     const luminanceLift = (afterLuma - beforeLuma) / covered;
     assert.ok(luminanceLift > 6, `${model}:${part} brighter than previous gray-looking ivory`);
     ctx.drawImage(image, 0, 0);
-    report.push({ model, part, covered, range: high - low, warmFraction: warm / covered, alphaDifferences: 0, luminanceLift });
+    report.push({ model, part, covered, limeFraction: limePixels / covered, range: high - low, warmFraction: warm / covered, alphaDifferences: 0, luminanceLift });
   }
   writeFileSync(resolve(output, `${model}-ivory-enamel.png`), composite.toBuffer("image/png"));
 }
 writeFileSync(resolve(output, "ivory-enamel-report.json"), JSON.stringify(report, null, 2));
-console.log(`PASS ${report.length} native parts: exact alpha, brighter warm ivory, highlights/shadows, unchanged GRAY and separate color caches.`);
+console.log(`PASS ${report.length} native parts: exact alpha, warm ivory and customer-only yellow-lime on each panel, highlights/shadows, unchanged GRAY and separate color caches.`);

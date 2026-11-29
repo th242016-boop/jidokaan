@@ -71,45 +71,51 @@ const api = await load("simulator-special.server"), policy = await load("simulat
 const patterns = await load("special-patterns"), codec = await load("pattern-asset-wire");
 const lizardNames = (await load("lizard-materials")).LIZARD_SURFACES.map(material => material.name);
 assert.equal(lizardNames.length, 9);
+const keptLizards = ["BLACK SNAKE", "WHITE SNAKE"]; // displayed as BLACK/WHITE LIZARD
+const withheld = ["SILVER WEAVE", ...["RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "NAVY", "PURPLE"].map(color => color + " LIZARD")];
+const finishDyes = ["RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "NAVY", "PURPLE", "KHAKI", "PINK", "WHITE", "GRAY", "BLACK"];
+const releasedNames = ["FLOWER B", "FLOWER C", ...keptLizards, "NATURAL SNAKE", "HOT PINK SNAKE", "ORANGE SNAKE", "SKY BLUE SNAKE", "GREEN SNAKE", "YELLOW SNAKE", "MICRO HOUNDSTOOTH", "BRONZE", "PINK GOLD",
+  ...finishDyes.map(color => "MATTE " + color), ...finishDyes.map(color => color + " SUEDE")];
 const call = body => api.handleSpecialRequest(new Request("http://fixture/api/simulator-special", {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
 }));
 const payload = async body => { const response = await call({ token: body.audience === "public" ? undefined : "fixture-admin", action: "assets", model: "high", ...body }); assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store"); return response.json(); };
 const assertPublic = result => {
   assert.equal(result.audience, "public"); assert.equal(result.swatch, undefined); assert.deepEqual(result.layers, {});
-  assert.deepEqual(Object.keys(result.patterns).sort(), [...policy.PUBLIC_SPECIAL_PATTERNS].sort());
-  for (const denied of ["FLOWER A", "FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames, "FUTURE MATERIAL"]) assert.equal(result.patterns[denied], undefined);
+  assert.deepEqual(Object.keys(result.patterns).sort(), [...releasedNames].sort());
+  for (const denied of ["FLOWER A", "FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames, ...withheld, "FUTURE MATERIAL"]) assert.equal(result.patterns[denied], undefined);
 };
 try {
   keyNames.forEach((name, i) => { process.env[name] = keys[i].toString("base64"); });
   process.env.SIMULATOR_SPECIAL_SHARE_TOKEN = shareToken;
-  assert.equal(policy.PUBLIC_SPECIAL_PATTERNS.length, 45);
-  for (const denied of ["FLOWER A", "FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames, "FUTURE MATERIAL"]) assert.equal(policy.isPublicSpecialPattern(denied), false);
+  assert.deepEqual([...policy.PUBLIC_SPECIAL_PATTERNS].sort(), [...releasedNames].sort());
+  for (const denied of ["FLOWER A", "FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames, ...withheld, "FUTURE MATERIAL"]) assert.equal(policy.isPublicSpecialPattern(denied), false);
   for (const model of ["high", "mid"]) {
     const released = await payload({ audience: "public", model }); assertPublic(released);
     const black = released.patterns["BLACK SNAKE"];
     assert.equal(Buffer.from(black.texture.split(",")[1], "base64").toString(), "fixture:material-black-lizard-plates.enc");
     assert.equal(Buffer.from(black.swatch.split(",")[1], "base64").toString(), "fixture:material-black-lizard-plates-swatch.enc");
     assert.equal(black.sourceCrop, undefined);
-    for (const name of lizardNames) assert.deepEqual(released.patterns[name], black, `${name} must use the same elongated scale texture and swatch`);
-    const weave = released.patterns["SILVER WEAVE"];
-    assert.equal(Buffer.from(weave.texture.split(",")[1], "base64").toString(), "fixture:material-silver-weave-photo.enc");
-    assert.equal(weave.swatch, weave.texture);
-    assert.deepEqual(weave.sourceCrop, [230 / 484, 340 / 860, 140 / 484, 140 / 860]);
+    assert.deepEqual(released.patterns["WHITE SNAKE"], black, "the released black and white lizards still use the same photographed scales");
     assert.equal(released.patternSources, undefined); assert.equal(released.patternRefs, undefined);
     const compact = await payload({ audience: "public", model, compact: true });
     assert.equal(compact.patterns, undefined);
-    assert.equal(compact.patternSources.length, 10);
-    assert.equal(Object.keys(compact.patternRefs).length, 45);
+    assert.equal(compact.patternSources.length, 9);
+    assert.equal(Object.keys(compact.patternRefs).length, releasedNames.length);
     assertPublic({ ...compact, patterns: codec.expandPatternAssets(compact) });
     assert.deepEqual(codec.expandPatternAssets(compact), released.patterns);
     assert.ok(JSON.stringify(compact).length < JSON.stringify(released).length);
     assert.deepEqual(codec.expandPatternAssets(released), released.patterns, "new client accepts legacy response");
     assert.deepEqual((await payload({ audience: "public", model, compact: "true" })).patterns, released.patterns, "only a boolean opt-in changes the wire format");
-    for (const asset of compact.patternSources) assert.doesNotMatch(Buffer.from(asset.texture.split(",")[1], "base64").toString(), /gray-camo|woodland-camo|ivory-ornament|gray-lizard|silver-snake|mint-gold-pearl|wine-crocodile|flower-d|blue-leopard|navy-crack|real-crocodile|white-python|fixture:swatch/);
+    for (const asset of compact.patternSources) assert.doesNotMatch(Buffer.from(asset.texture.split(",")[1], "base64").toString(), /silver-weave|gray-camo|woodland-camo|ivory-ornament|gray-lizard|silver-snake|mint-gold-pearl|wine-crocodile|flower-d|blue-leopard|navy-crack|real-crocodile|white-python|fixture:swatch/);
     const admin = await payload({ audience: "admin", token: "fixture-admin", model });
     assert.equal(admin.audience, "admin"); assert.ok(admin.swatch); assert.ok(Object.keys(admin.layers).length);
     assert.equal(Object.keys(admin.patterns).length, 57);
+    for (const name of lizardNames) assert.deepEqual(admin.patterns[name], black, name + " remains in the administrator studio with its original scale texture");
+    const weave = admin.patterns["SILVER WEAVE"];
+    assert.equal(Buffer.from(weave.texture.split(",")[1], "base64").toString(), "fixture:material-silver-weave-photo.enc");
+    assert.equal(weave.swatch, weave.texture);
+    assert.deepEqual(weave.sourceCrop, [230 / 484, 340 / 860, 140 / 484, 140 / 860]);
     const blueLeopard = admin.patterns["BLUE LEOPARD"];
     assert.ok(blueLeopard, `${model}: BLUE LEOPARD must be available to administrators`);
     assert.match(blueLeopard.texture, /^data:image\/jpeg;base64,/);
@@ -304,11 +310,12 @@ try {
   console.log("PASS private photos including FLOWER D, compact crops, independent key failures and per-source missing/corrupt isolation for both catalogs and models");
   const malformed = codec.expandPatternAssets({ patternSources: [{ texture: "source", swatch: "swatch" }], patternRefs: { "RED LIZARD": 0, "BLUE LIZARD": -1, "GREEN LIZARD": 10, "NAVY LIZARD": "0" } });
   assert.deepEqual(Object.keys(malformed), ["RED LIZARD"]);
-  console.log("PASS legacy/compact round-trip, 45 public references in 10 sources, one shared lizard atlas, admin private catalog and invalid-reference rejection");
+  console.log("PASS legacy/compact round-trip, 37 public references in 9 sources, one shared lizard atlas, admin private catalog and invalid-reference rejection");
   const cropped = { "FLOWER B": { texture: "same", swatch: "same", sourceCrop: [0, 0, 0.5, 0.5] }, "FLOWER C": { texture: "same", swatch: "same", sourceCrop: [0.5, 0.5, 0.5, 0.5] } };
   assert.deepEqual(codec.expandPatternAssets(codec.compactPatternAssets(cropped)), cropped, "distinct source crops must not share an alias");
   delete process.env.SIMULATOR_SILVER_WEAVE_PHOTO_KEY;
-  const fallbackWeave = (await payload({ audience: "public" })).patterns["SILVER WEAVE"];
+  assert.equal((await payload({ audience: "public" })).patterns["SILVER WEAVE"], undefined);
+  const fallbackWeave = (await payload({ audience: "admin" })).patterns["SILVER WEAVE"];
   assert.equal(fallbackWeave.sourceCrop, undefined);
   assert.equal(Buffer.from(fallbackWeave.texture.split(",")[1], "base64").toString(), "fixture:material-reference-silver-weave.enc");
   process.env.SIMULATOR_SILVER_WEAVE_PHOTO_KEY = keys[4].toString("base64");
@@ -322,14 +329,17 @@ try {
     const independent = await payload({ audience: "public", model, compact: true });
     const expanded = codec.expandPatternAssets(independent);
     assertPublic({ ...independent, patterns: expanded });
-    for (const name of lizardNames) assert.deepEqual(expanded[name], preferredCatalog[name]);
+    for (const name of keptLizards) assert.deepEqual(expanded[name], preferredCatalog[name]);
+    const admin = await payload({ audience: "admin", model, compact: true });
+    const adminPatterns = codec.expandPatternAssets(admin);
+    for (const name of lizardNames) assert.deepEqual(adminPatterns[name], preferredCatalog["BLACK SNAKE"]);
   }
   process.env.SIMULATOR_BLACK_LIZARD_20261023_KEY = keys[5].toString("base64");
   process.env.SIMULATOR_REFERENCE_MATERIALS_20261021_KEY = keys[3].toString("base64");
   console.log("PASS preferred lizard family remains available without either older reference key");
   const expectPlatesFallback = async () => {
     const result = await payload({ audience: "public", compact: true });
-    assert.equal(result.patternSources.length, 11);
+    assert.equal(result.patternSources.length, 10);
     const expanded = codec.expandPatternAssets(result);
     assertPublic({ ...result, patterns: expanded });
     assert.equal(Buffer.from(expanded["BLACK SNAKE"].texture.split(",")[1], "base64").toString(), "fixture:material-black-lizard-20261023.enc");
@@ -338,15 +348,14 @@ try {
     const white = expanded["WHITE SNAKE"];
     assert.equal(Buffer.from(white.texture.split(",")[1], "base64").toString(), "fixture:material-reference-lizard.enc");
     assert.equal(Buffer.from(white.swatch.split(",")[1], "base64").toString(), "fixture:material-reference-lizard-swatch.enc");
-    for (const name of lizardNames.filter(name => name !== "BLACK SNAKE"))
-      assert.equal(expanded[name], white, `${name} must retain its complete shared-reference fallback`);
     for (const name of policy.PUBLIC_SPECIAL_PATTERNS) {
       if (!lizardNames.includes(name)) assert.deepEqual(expanded[name], preferredCatalog[name], `${name} must not change with the lizard atlas`);
     }
     for (const model of ["high", "mid"]) {
       const admin = await payload({ audience: "admin", token: "fixture-admin", model, compact: true });
       const adminPatterns = codec.expandPatternAssets(admin);
-      for (const name of lizardNames) assert.deepEqual(adminPatterns[name], expanded[name], `${name} fallback must be identical for admin and public`);
+      for (const name of keptLizards) assert.deepEqual(adminPatterns[name], expanded[name], name + " fallback must match for admin and public");
+      for (const name of lizardNames.filter(n => n !== "BLACK SNAKE")) assert.equal(adminPatterns[name], adminPatterns["WHITE SNAKE"], name + " retains its original fallback texture in admin");
     }
   };
   delete process.env.SIMULATOR_BLACK_LIZARD_PLATES_KEY;
@@ -368,7 +377,7 @@ try {
     encrypted[filename] = ciphertext;
   }
   assert.deepEqual((await payload({ audience: "public" })).patterns, preferredCatalog);
-  console.log("PASS all nine lizards prefer the elongated atlas; missing/invalid key and damaged pairs retain complete prior sources for public/admin and both models");
+  console.log("PASS all nine admin lizards and the two customer lizards prefer the elongated atlas; missing/invalid keys and damaged pairs fall back on both models");
   // Exercise the existing fallback chain independently of the new preferred
   // source, so it cannot mask a regression in an older deployment's key setup.
   delete process.env.SIMULATOR_BLACK_LIZARD_PLATES_KEY;
@@ -376,7 +385,7 @@ try {
   const independentCatalog = (await payload({ audience: "public" })).patterns;
   const expectBlackFallback = async () => {
     const result = await payload({ audience: "public", compact: true });
-    assert.equal(result.patternSources.length, 10);
+    assert.equal(result.patternSources.length, 9);
     const expanded = codec.expandPatternAssets(result);
     assertPublic({ ...result, patterns: expanded });
     assert.equal(expanded["BLACK SNAKE"], expanded["WHITE SNAKE"]);
