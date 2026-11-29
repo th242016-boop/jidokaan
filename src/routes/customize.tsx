@@ -1,8 +1,8 @@
-import { specialOrderProduct } from "@/lib/special-order";
+import { simulatorQuote } from "@/lib/simulator-quote";
+import { internationalShoppingCopy } from "@/lib/international-shopping-copy";
 import { specialOrderCopy } from "@/lib/special-order-copy";
 import { SpecialOrderNotice } from "@/components/store/special-order-notice";
 import { storefrontDetailCopy, simulatorColorLabel } from "@/lib/storefront-detail-copy";
-import { storefrontProductPrice } from "@/lib/storefront-money";
 import { SimulatorShareControls } from "@/components/customizer/simulator-share-controls";
 import { checkoutEnhancementsCopy } from "@/lib/checkout-enhancements-copy";
 import { useSpecialSimulator, type SimulatorEntry } from "@/lib/use-special-simulator";
@@ -26,7 +26,7 @@ import { LayerSimulator } from "@/components/customizer/layer-simulator";
 import { Button } from "@/components/ui/button";
 import { CartDrawer } from "@/components/store/cart-drawer";
 import { useCatalog } from "@/lib/use-catalog";
-import { simulatorUiCopy } from "@/lib/simulator-ui-copy";
+import { customerStudioName, simulatorUiCopy } from "@/lib/simulator-ui-copy";
 import { IS_REVIEW_PREVIEW } from "@/lib/review-preview";
 import { startOverseasCheckout, t } from "@/lib/i18n";
 import {
@@ -80,7 +80,6 @@ export function CustomizePage({ lang, entry, shareToken }: {
   shareToken?: string;
 }) {
   const locale = useStore((s) => s.locale);
-  const currency = useStore((s) => s.currency);
   const shippingCountry = useStore((s) => s.shippingCountry);
   const setShippingCountry = useStore((s) => s.setShippingCountry);
   const draftParts = useStore((s) => s.draftParts);
@@ -109,7 +108,11 @@ export function CustomizePage({ lang, entry, shareToken }: {
   const [showKrOrder, setShowKrOrder] = useState(false);
   const model = modelOf(draftPartNames);
   const product = catalog.products.find((entry) => entry.id === (model === "mid" ? "drone-mid" : "drone-custom"));
-  const pricedProduct = product ? specialOrderProduct(product, specialOrder) : undefined;
+  const isSpecialQuote = entry === "customer" || specialOrder;
+  const quote = useMemo(() => entry === "admin" ? null : simulatorQuote({
+    product, specialOrder: isSpecialQuote, country: shippingCountry, shipping: catalog.shipping, locale,
+  }), [entry, product, isSpecialQuote, shippingCountry, catalog.shipping, locale]);
+  const shoppingCopy = internationalShoppingCopy(locale);
   const special = useSpecialSimulator(model, draftPartNames, entry, shareToken);
   const [snakeSwatches, setSnakeSwatches] = useState<{ assets: typeof special.patternAssets; images: SnakeSwatches } | null>(null);
   const [lizardSwatches, setLizardSwatches] = useState<{ assets: typeof special.patternAssets; images: LizardSwatches } | null>(null);
@@ -237,33 +240,40 @@ export function CustomizePage({ lang, entry, shareToken }: {
                 JIDOKAAN
               </h1>
               <p className="mt-0.5 mb-0 text-[11px] font-medium text-[#999]">
-                {entry === "admin" ? "관리자 스페셜 시뮬레이터" : entry === "customer" ? `${dict.home.studioLabel} · ${copy.special}` : dict.home.studioLabel}
+                {entry === "admin" ? "관리자 스페셜 시뮬레이터" : dict.home.studioLabel}
               </p>
             </div>
-            <div className="flex flex-col items-end gap-2">
-              <div
-                className="flex items-center gap-1 rounded-lg border border-[#ddd] p-1"
-                role="group"
-                aria-label={copy.model}
-              >
-                {(["high", "mid"] as const).map((value) => (
-                  <button
-                    type="button"
-                    key={value}
-                    aria-pressed={model === value}
-                    onClick={() => {
-                      setDraftModel(value);
-                      setShowGuide(false);
-                      setShowKrOrder(false);
-                    }}
-                    className={cn(
-                      "min-h-11 rounded-md px-3 text-sm font-bold",
-                      model === value ? "bg-black text-white" : "text-black hover:bg-neutral-100",
-                    )}
-                  >
-                    {value === "high" ? copy.modelHigh : copy.modelMid}
-                  </button>
-                ))}
+            <div className="ml-auto flex max-w-full flex-col items-end gap-2">
+              <div className="flex max-w-full items-center gap-2 sm:gap-3">
+                {entry === "customer" && (
+                  <span className="min-w-0 text-end text-sm font-extrabold leading-tight text-[#77252d] sm:text-base">
+                    {customerStudioName(lang ?? locale)}
+                  </span>
+                )}
+                <div
+                  className="flex shrink-0 items-center gap-1 rounded-lg border border-[#ddd] p-1"
+                  role="group"
+                  aria-label={copy.model}
+                >
+                  {(["high", "mid"] as const).map((value) => (
+                    <button
+                      type="button"
+                      key={value}
+                      aria-pressed={model === value}
+                      onClick={() => {
+                        setDraftModel(value);
+                        setShowGuide(false);
+                        setShowKrOrder(false);
+                      }}
+                      className={cn(
+                        "min-h-11 rounded-md px-3 text-sm font-bold",
+                        model === value ? "bg-black text-white" : "text-black hover:bg-neutral-100",
+                      )}
+                    >
+                      {value === "high" ? copy.modelHigh : copy.modelMid}
+                    </button>
+                  ))}
+                </div>
               </div>
               <button
                 type="button"
@@ -530,7 +540,30 @@ export function CustomizePage({ lang, entry, shareToken }: {
         </div>
 
         <div className="shrink-0 border-t border-[#ddd] bg-white px-3 py-2 md:space-y-2 md:p-4">
-          {!special.enabled ? <div className="mb-3"><ShippingCountrySelect /></div> : null}
+          {quote && (
+            <div className="mb-3 space-y-2">
+              <ShippingCountrySelect />
+              <dl data-simulator-quote className="space-y-1 text-xs md:text-sm" aria-live="polite" aria-atomic="true">
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt>{shoppingCopy.item} · {isSpecialQuote ? specialCopy.special : specialCopy.standard}</dt>
+                  <dd data-quote-item className="shrink-0">{quote.itemPrice === null ? "—" : quote.formatAmount(quote.itemPrice)}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt>{shippingCountry === "KR" ? dict.cart.shipping : shoppingCopy.shipping}</dt>
+                  <dd data-quote-shipping className="shrink-0">{quote.shippingPrice === null ? "—" : quote.formatAmount(quote.shippingPrice)}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-t border-neutral-200 pt-1 font-bold">
+                  <dt>{shoppingCopy.total}</dt>
+                  <dd data-quote-total className="shrink-0">{quote.total === null ? "—" : quote.formatAmount(quote.total)}</dd>
+                </div>
+              </dl>
+              {quote.needsConsultation ? (
+                <p className="text-xs text-neutral-600">{checkoutEnhancementsCopy(locale).consult}</p>
+              ) : shippingCountry && quote.salesAvailable && !quote.shippingAvailable ? (
+                <p className="text-xs text-neutral-600">{shoppingCopy.unknownCountry}</p>
+              ) : null}
+            </div>
+          )}
           {special.enabled ? (
             <Button type="button" className="h-11 w-full rounded-[6px] bg-black text-white hover:bg-neutral-800" disabled={savingSpecial || special.busy || !special.assetsReady || !special.previewReady} onClick={() => void saveSpecial()}>
               {savingSpecial ? copy.saving : copy.saveDesign}
@@ -569,13 +602,7 @@ export function CustomizePage({ lang, entry, shareToken }: {
             </div>
           ) : (
             <>
-              <p className="mb-1.5 hidden text-center text-sm font-bold md:mb-0 md:block">
-                {pricedProduct ? storefrontProductPrice(pricedProduct, currency, shippingCountry, locale) : "₩288,000"}
-              </p>
               <div className="flex items-center gap-2 max-[400px]:flex-wrap md:flex-col md:items-stretch">
-                <p className="min-w-[4.5rem] shrink-0 text-left text-xs font-bold max-[400px]:basis-full max-[400px]:text-center md:hidden">
-                  {pricedProduct ? storefrontProductPrice(pricedProduct, currency, shippingCountry, locale) : "₩288,000"}
-                </p>
                 <Button
                   size="lg"
                   className="h-auto min-h-11 min-w-0 flex-1 whitespace-normal rounded-[6px] bg-black px-2 py-2 text-sm text-white hover:bg-neutral-800 md:w-full"

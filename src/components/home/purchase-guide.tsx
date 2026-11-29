@@ -1,17 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { japanYenQuote } from "@/lib/order-money";
 import { isActiveSalesCountry } from "@/lib/active-sales-policy";
 import { ArrowUpRight, Check, ChevronDown, Globe2 } from "lucide-react";
 import { LOCALES, t } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
 import { useCatalog } from "@/lib/use-catalog";
-import { quoteShipping } from "@/lib/shipping";
+import { simulatorQuote } from "@/lib/simulator-quote";
 import { internationalShoppingCopy } from "@/lib/international-shopping-copy";
 import { checkoutEnhancementsCopy } from "@/lib/checkout-enhancements-copy";
-import { countryImportPolicy, countryImportNotice } from "@/lib/country-import-policy";
+import { countryImportNotice } from "@/lib/country-import-policy";
 import { specialOrderCopy, specialOrderContactHref } from "@/lib/special-order-copy";
-import { specialOrderProduct } from "@/lib/special-order";
 import { internationalOrderPolicy } from "@/lib/international-order-policy";
 import { JAPAN_SPECIAL_PRICE_JPY, JAPAN_STANDARD_PRICE_JPY } from "@/lib/order-money";
 
@@ -39,9 +37,8 @@ export function PurchaseGuide() {
   const copy = internationalShoppingCopy(locale);
   const guidance = checkoutEnhancementsCopy(locale);
   const orderPolicy = internationalOrderPolicy(locale);
-  const policy = countryImportPolicy(country);
-  const baseProduct = catalog.products.find((p) => p.id === "drone-custom");
-  const product = baseProduct ? specialOrderProduct(baseProduct, specialOrder) : undefined;
+  const product = catalog.products.find((p) => p.id === "drone-custom");
+  const quote = simulatorQuote({ product, specialOrder, country, shipping: catalog.shipping, locale });
   const domestic = country === "KR";
   const specialCopy = specialOrderCopy(locale, country);
   const specialExtra = domestic ? "+₩30,000" : country === "JP"
@@ -52,28 +49,6 @@ export function PurchaseGuide() {
   const countries = ["KR", ...Object.keys(catalog.shipping.countryRates ?? {})]
     .filter((value, index, values) => values.indexOf(value) === index && isActiveSalesCountry(value))
     .sort((a, b) => (countryNames.of(a) ?? a).localeCompare(countryNames.of(b) ?? b, locale));
-  const quote = quoteShipping({
-    country,
-    method: "standard",
-    subtotalKrw: product?.priceKrw ?? 0,
-    subtotalUsd: (product?.priceUsd ?? 0) / 100,
-    qty: 1,
-    items: product ? [{ ...product, qty: 1 }] : undefined,
-    settings: catalog.shipping,
-  });
-  const yen = japanYenQuote(country, product ? [{productId: product.id, qty: 1, priceUsd: product.priceUsd / 100}] : []);
-  const needsConsultation = !domestic && policy.consultationRequired;
-  const hasQuote = Boolean(country && product && quote.available && !needsConsultation);
-  const amount = (value: number) =>
-    new Intl.NumberFormat(locale === "tl" ? "fil" : locale, {
-      style: "currency",
-      currency: domestic ? "KRW" : yen ? "JPY" : "USD",
-      currencyDisplay: "code",
-      minimumFractionDigits: domestic || yen ? 0 : 2,
-      maximumFractionDigits: domestic || yen ? 0 : 2,
-    }).format(value);
-  const itemPrice = domestic ? product?.priceKrw : yen ? yen.unitPricesJpy[0] : (product?.priceUsd ?? 0) / 100;
-  const shippingPrice = domestic ? quote.krw : yen ? yen.shippingJpy : quote.usd;
   return (
     <>
       <div className="purchase-guide" aria-label={copy.title}>
@@ -116,24 +91,24 @@ export function PurchaseGuide() {
         </div>
         <div className="purchase-guide-total" aria-live="polite" aria-atomic="true">
           <span>{copy.total}</span>
-          <strong>{hasQuote ? amount((itemPrice ?? 0) + shippingPrice) : "—"}</strong>
+          <strong>{quote.total === null ? "—" : quote.formatAmount(quote.total)}</strong>
         </div>
         <dl className="purchase-guide-breakdown">
           <div>
             <dt>{copy.item}{specialOrder ? ` · ${specialCopy.special}` : ""}</dt>
-            <dd>{product && itemPrice != null ? amount(itemPrice) : "—"}</dd>
+            <dd>{quote.itemPrice === null ? "—" : quote.formatAmount(quote.itemPrice)}</dd>
           </div>
           <div>
             <dt>{domestic ? t(locale).cart.shipping : copy.shipping}</dt>
-            <dd>{hasQuote ? amount(shippingPrice) : "—"}</dd>
+            <dd>{quote.shippingPrice === null ? "—" : quote.formatAmount(quote.shippingPrice)}</dd>
           </div>
         </dl>
         <p className="purchase-guide-note">
-          {country && !policy.salesAvailable
+          {country && !quote.salesAvailable
             ? guidance.salesUnavailable
-            : needsConsultation
+            : quote.needsConsultation
             ? guidance.consult
-            : country && !quote.available
+            : country && !quote.shippingAvailable
               ? copy.unknownCountry
               : country
                 ? specialOrder ? specialCopy.specialTotalNote : domestic ? `${specialCopy.standard} · ${copy.item}` : copy.totalNote
@@ -160,7 +135,7 @@ export function PurchaseGuide() {
             className="purchase-guide-start"
             to={specialOrder ? "/special" : "/customize"}
             search={{ lang: locale }}
-            onClick={() => setDraftSpecialOrder(specialOrder)}
+            onClick={specialOrder ? undefined : () => setDraftSpecialOrder(false)}
           >
             {copy.startDesign}
             <ArrowUpRight size={19} aria-hidden="true" />
@@ -182,7 +157,7 @@ export function PurchaseGuide() {
             <li>{orderPolicy.paypalFee}</li>
           </ul>
         </aside>
-        {needsConsultation && (
+        {quote.needsConsultation && (
           <aside className="purchase-guide-country-advisory" aria-live="polite">
             <strong>{guidance.noticeTitle}</strong>
             <p>{countryImportNotice(country, locale)}</p>

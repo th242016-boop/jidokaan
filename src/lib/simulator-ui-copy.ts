@@ -1,3 +1,5 @@
+import type { Locale } from "./i18n";
+
 type SimulatorUiCopy = {
   showGuide: string; hideGuide: string; enlarge: string; previewAlt: string;
   guide: string; confirm: string;
@@ -50,4 +52,28 @@ const ORDER_UI: Record<string, readonly [string, string, string]> = {
 export function orderUiCopy(locale: string) {
   const [studio, payCard, payTransfer] = ORDER_UI[locale] ?? ORDER_UI.en;
   return { studio, payCard, payTransfer };
+}
+
+const CUSTOMER_STUDIO_NAME: Record<Locale, string> = {
+  ko: "스페셜 시뮬레이터",
+  en: "Special order design studio",
+  ja: "スペシャルオーダーシミュレーター",
+  es: "Estudio de diseño para pedidos especiales",
+  th: "สตูดิโอออกแบบสำหรับออเดอร์พิเศษ",
+  fr: "Studio de création pour commandes spéciales",
+  de: "Designstudio für Sonderanfertigungen",
+  ar: "استوديو تصميم الطلبات الخاصة",
+  ru: "Студия дизайна спецзаказов",
+  it: "Studio di design per ordini speciali",
+  pt: "Estúdio de design para pedidos especiais",
+  tr: "Özel sipariş tasarım stüdyosu",
+  uz: "Maxsus buyurtmalar uchun dizayn studiyasi",
+  zh: "特别定制设计工作室",
+  "zh-Hant": "特別訂製設計工作室",
+  hi: "स्पेशल ऑर्डर डिज़ाइन स्टूडियो",
+  tl: "Studio ng disenyo para sa espesyal na order",
+};
+
+export function customerStudioName(locale: Locale) {
+  return CUSTOMER_STUDIO_NAME[locale];
 }

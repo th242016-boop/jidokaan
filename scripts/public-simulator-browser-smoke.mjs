@@ -155,6 +155,79 @@ try {
   assert.equal(await page.locator("[data-part]").count(), 0);
   await page.goto(basic); await model("High-cut").click(); await onlyBasic();
   assert.equal(await option("b", "Red").getAttribute("aria-pressed"), "true", "Owner/customer designs must not overwrite ordinary high-cut design");
-  assert.deepEqual(errors, []);
   console.log("PASS verified owner-only palette, JPEG save, immediate logout and forged session denial");
+
+  // Match the reported Korean/Mexico journey through the actual purchase-card
+  // link. The figures below are for one pair in the local store fixture.
+  const homeAmounts = [".purchase-guide-breakdown dd:first-of-type", ".purchase-guide-total strong"];
+  const shopAmounts = ["[data-quote-item]", "[data-quote-shipping]", "[data-quote-total]"];
+  async function checkQuote(selectors, currency, expected) {
+    await page.waitForFunction(({ selectors, currency, expected }) => {
+      const values = selectors.flatMap(selector => [...document.querySelectorAll(selector)]);
+      return values.length === 3 && values.every((el, i) => {
+        const amount = el.textContent.trim();
+        return amount.includes(currency) && Number(amount.replace(/[^0-9.]/g, "")) === expected[i];
+      });
+    }, { selectors, currency, expected });
+  }
+  const startKo = page.locator(".purchase-guide-start");
+  const chooser = page.getByRole("group", { name: "모델 선택", exact: true });
+  const studioLabel = page.getByText("스페셜 시뮬레이터", { exact: true });
+  const markets = [
+    { code: "MX", currency: "USD", ordinary: [250, 60, 310], special: [280, 60, 340] },
+    { code: "KR", currency: "KRW", ordinary: [288000, 0, 288000], special: [318000, 0, 318000] },
+    { code: "JP", currency: "JPY", ordinary: [37000, 6000, 43000], special: [41500, 6000, 47500] },
+  ];
+  async function homeFor(code) {
+    await page.goto(base + "/");
+    const selects = page.locator(".purchase-guide-selectors select");
+    await selects.first().selectOption("ko");
+    await selects.nth(1).selectOption(code);
+  }
+  for (const market of markets) {
+    await homeFor(market.code);
+    const homeTiers = page.locator(".purchase-guide-order-type button");
+    assert.equal(await homeTiers.first().getAttribute("aria-pressed"), "true");
+    await checkQuote(homeAmounts, market.currency, market.ordinary);
+    await startKo.click();
+    await page.waitForURL(base + "/customize?lang=ko");
+    await checkQuote(shopAmounts, market.currency, market.ordinary);
+    assert.equal(await studioLabel.count(), 0);
+    if (market.code === "MX") {
+      await model("스페셜오더 (+US$30)").click();
+      await checkQuote(shopAmounts, market.currency, market.special);
+      await page.reload();
+      await checkQuote(shopAmounts, market.currency, market.special);
+      assert.equal(await model("스페셜오더 (+US$30)").getAttribute("aria-pressed"), "true");
+      await model("기본 커스텀오더").click();
+      await checkQuote(shopAmounts, market.currency, market.ordinary);
+    }
+    await homeFor(market.code);
+    await homeTiers.nth(1).click();
+    await checkQuote(homeAmounts, market.currency, market.special);
+    await assertDestination(page.locator(".header-order"), "/customize");
+    await startKo.click();
+    await page.waitForURL(base + "/special?lang=ko");
+    await checkQuote(shopAmounts, market.currency, market.special);
+    await studioLabel.waitFor();
+    if (market.code === "MX") {
+      // A plain shared address is a special quote even after an ordinary home visit.
+      await homeFor("MX"); await page.goto(base + "/special?lang=ko");
+      await checkQuote(shopAmounts, market.currency, market.special);
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const label = await studioLabel.boundingBox(), group = await chooser.boundingBox();
+        assert.ok(label && group && label.x >= 0 && group.x + group.width <= width + 1);
+        assert.ok(label.x + label.width <= group.x + 1 && label.y < group.y + group.height && group.y < label.y + label.height);
+        assert.equal(await studioLabel.evaluate(el => !!el.closest('button,a,[role="button"],[tabindex="0"]')), false);
+      }
+      await option("a", "레드").waitFor();
+      await page.getByRole("group", { name: "신발끈" }).waitFor();
+      const flower = option("b", "FLOWER B");
+      await flower.click(); assert.equal(await flower.getAttribute("aria-pressed"), "true");
+      assert.equal(await option("b", "FLOWER A").count(), 0);
+    }
+  }
+  console.log("PASS Korean homepage and studio item/shipping/total for Mexico, Korea and Japan, persisted order tier, customer label and released B material");
+  assert.deepEqual(errors, []);
 } finally { await browser.close(); }
