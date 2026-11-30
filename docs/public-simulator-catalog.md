@@ -8,9 +8,11 @@ their legacy IDs are `BLACK SNAKE` and `WHITE SNAKE`. The other snake patterns
 are a separate family. The customer enamel palette adds one solid:
 `NEON YELLOW-LIME` (형광 옐로라임). Like other leather enamels it applies to
 B–J on high-cut and B–F/H–J on mid-cut; mesh, laces, sole and beads are separate.
-The authenticated administrator studio retains its previous colors and all eight
-patterns, and does not gain this customer-only enamel. The regular simulator,
-prices and ordering flow are unchanged. The earlier release notes follow.
+The administrator studio includes the same fluorescent enamel, keeps ivory, and
+retains all eight removed patterns. Customer additions must also be available
+to the administrator; removing a customer option leaves the administrator
+catalog intact. The regular simulator, prices and ordering flow are unchanged.
+The earlier release notes follow.
 
 > Superseded on 2026-11-03: Special is administrator-only again. The button is
 > hidden until the existing admin session is verified, and every API request

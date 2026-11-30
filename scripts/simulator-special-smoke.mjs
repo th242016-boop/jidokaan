@@ -198,15 +198,17 @@ try {
     }
   });
   await check("audience-specific enamel dyes replace FLOWER and follow hidden line linkage", async () => {
-    assert.deepEqual(solids.SPECIAL_SOLID_COLORS.map(color => color.name), ["GRAY", "IVORY"]);
     const neon = "NEON YELLOW-LIME";
+    assert.deepEqual(solids.SPECIAL_SOLID_COLORS.map(color => color.name), ["GRAY", "IVORY", neon]);
     assert.deepEqual(solids.specialSolidColorsFor(false).map(color => color.name), ["GRAY", neon], "only the approved fluorescent is added to customer enamel");
     const swatch = solids.specialSolidColorsFor(false).find(color => color.name === neon);
     for (const color of ["YELLOW", "GREEN"]) assert.notEqual(swatch.color, sim.colorByName(color).color);
     assert.ok(!sim.FULL_COLORS.some(color => color.name === neon), "ordinary color list unchanged");
     assert.equal(solids.isPublicSpecialSolid(neon), true);
-    assert.equal(solids.isSpecialSolidAvailable(neon, true), false);
-    assert.deepEqual(solids.specialSolidColorsFor(true).map(color => color.name), ["GRAY", "IVORY"], "the previous admin enamel palette stays identical");
+    for (const color of solids.specialSolidColorsFor(false)) {
+      assert.equal(solids.isSpecialSolidAvailable(color.name, true), true, `customer enamel ${color.name} is also available to the owner`);
+    }
+    assert.deepEqual(solids.specialSolidColorsFor(true).map(color => color.name), ["GRAY", "IVORY", neon], "studio keeps its private enamel alongside released colors");
     assert.equal(solids.isPublicSpecialSolid("GRAY"), true);
     for (const denied of ["IVORY", "FUTURE COLOR", "gray", ""])
       assert.equal(solids.isPublicSpecialSolid(denied), false, "unknown and private dyes cannot enter the public subset");

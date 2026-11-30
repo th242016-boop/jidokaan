@@ -77,9 +77,10 @@ for (const model of ["high", "mid"]) {
   assert.deepEqual(Object.keys(customerLayers), ["GRAY", neon], "customer rendering loads only its published dyes");
   assert.deepEqual(Object.keys(customerLayers[neon]).sort(), [...parts, "l"].sort(), "all eligible parts plus the linked trim have a fluorescent layer");
   const layers = await solids.loadSpecialSolidLayers(model);
-  assert.deepEqual(Object.keys(layers), ["GRAY", "IVORY"], "studio does not gain the customer enamel");
+  assert.deepEqual(Object.keys(layers), ["GRAY", "IVORY", neon], "studio includes private ivory and all customer enamels");
+  assert.deepEqual(layers[neon], customerLayers[neon], "owner and customer get identical fluorescent panels and linked trim");
   assert.deepEqual((await solids.loadSpecialSolidLayers(model, undefined, false)), customerLayers,
-    "Opening the customer simulator after an admin render must keep the customer-only layers");
+    "Opening the customer simulator after an admin render must not expose the private ivory layer");
   const composite = createCanvas(1424, 1392), ctx = composite.getContext("2d");
   ctx.drawImage(await decode(config.photoBaseFor({ model })), 0, 0);
   for (const part of parts) {
@@ -118,4 +119,4 @@ for (const model of ["high", "mid"]) {
   writeFileSync(resolve(output, `${model}-ivory-enamel.png`), composite.toBuffer("image/png"));
 }
 writeFileSync(resolve(output, "ivory-enamel-report.json"), JSON.stringify(report, null, 2));
-console.log(`PASS ${report.length} native parts: exact alpha, warm ivory and customer-only yellow-lime on each panel, highlights/shadows, unchanged GRAY and separate color caches.`);
+console.log(`PASS ${report.length} native parts: exact alpha, warm ivory and shared yellow-lime on each panel, highlights/shadows, unchanged GRAY and separate color caches.`);

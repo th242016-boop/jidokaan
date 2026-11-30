@@ -89,7 +89,7 @@ try {
     assert.equal(await option("a", "Blue leopard").count(), 0);
     assert.equal(await page.getByRole("button", { name: "공유 링크 복사" }).count(), 0);
   };
-  async function checkNeon(modelName, partCount) {
+  async function checkNeon(modelName, partCount, audience = "customer") {
     assert.equal(await page.getByTitle(neon, { exact: true }).count(), partCount);
     assert.equal(await option("b", neon).evaluate(el => el.style.backgroundColor), "rgb(234, 255, 6)");
     for (const part of ["a", "laces", "beads", "k"])
@@ -100,7 +100,7 @@ try {
       assert.equal(await option(part, neon).getAttribute("aria-pressed"), "true");
     }
     const download = page.waitForEvent("download"); await save.click();
-    const file = output + "/customer-neon-" + modelName + ".jpg";
+    const file = output + "/" + audience + "-neon-" + modelName + ".jpg";
     await (await download).saveAs(file);
     const jpeg = await readFile(file);
     assert.deepEqual(Array.from(jpeg.subarray(0, 2)), [255, 216]);
@@ -176,7 +176,7 @@ try {
   assert.equal(url.pathname, "/customize"); assert.equal(url.searchParams.get("studio"), "admin");
   await page.goto(admin); await ready(); await noFinder();
   await model("High-cut").click(); await ready();
-  assert.equal(await page.getByTitle(neon, { exact: true }).count(), 0);
+  await checkNeon("high", 9, "owner");
   for (const name of [...published, ...privatePatterns, "FLOWER A"])
     assert.equal(await option("b", optionLabel(name)).count(), 1, `${name} missing from owner palette`);
   assert.equal(await option("a", "Blue leopard").count(), 1);
@@ -186,7 +186,7 @@ try {
   const download = page.waitForEvent("download"); await save.click();
   await (await download).saveAs(output + "/owner-special.jpg");
   await model("Mid-cut").click(); await ready();
-  assert.equal(await page.getByTitle(neon, { exact: true }).count(), 0);
+  await checkNeon("mid", 8, "owner");
   for (const name of retiredFromCustomer) assert.equal(await option("b", name).count(), 1);
   await option("e", "RED LIZARD").click(); await ready();
   assert.equal(await page.locator('[data-part="g"]').count(), 0);

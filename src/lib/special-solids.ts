@@ -1,8 +1,9 @@
 import { colorByName, partsForModel, photoLayerFor, type BootModel, type ColorOpt, type PartId } from "./simulator-config";
 
-const STUDIO_SOLIDS = ["GRAY", "IVORY"] as const;
-const CUSTOMER_SOLIDS = ["GRAY", "NEON YELLOW-LIME"] as const;
-export type SpecialSolid = typeof STUDIO_SOLIDS[number] | typeof CUSTOMER_SOLIDS[number];
+// The owner can always select every released enamel; customers see a curated subset.
+const STUDIO_SOLIDS = ["GRAY", "IVORY", "NEON YELLOW-LIME"] as const;
+export type SpecialSolid = typeof STUDIO_SOLIDS[number];
+const CUSTOMER_SOLIDS = ["GRAY", "NEON YELLOW-LIME"] as const satisfies readonly SpecialSolid[];
 const colors: Record<SpecialSolid, ColorOpt> = {
   GRAY: colorByName("GRAY")!,
   // Warm cream from the jacket reference; neutral highlights remain white.
@@ -58,7 +59,7 @@ export function renderGrayPatent(source: ImageData): ImageData {
   return renderSolidPatent(source, "GRAY");
 }
 
-// Each studio loads two dyes, caching encoded layers rather than decoded images.
+// Cache encoded layers by dye and source for both studios rather than decoded images.
 const layerCache = new Map<string, Promise<string>>();
 export function loadSolidPatent(url: string, color: SpecialSolid): Promise<string> {
   const key = `${color}:${url}`;
