@@ -1,4 +1,5 @@
 import { createDecipheriv } from "node:crypto";
+import { cropMaterialPhoto } from "./material-crop.server";
 import { assertSession, AUTH_HEADERS } from "./admin-auth.server";
 import { guardResponse, limitRequests, readBoundedJson } from "./request-guard.server";
 import { isSimulatorShareToken, simulatorShareUrl } from "./simulator-share.server";
@@ -51,6 +52,15 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
     });
     return decoded.get(id)!;
   };
+  // The owner studio renders a crop of the original photograph. For customers
+  // return only that same crop; the rest of the owner's picture never leaves
+  // the server. The client samples the full tile when sourceCrop is omitted.
+  const croppedPhoto = (file: string, crop: readonly [number, number, number, number]) => {
+    const photo = image(file, "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
+    if (audience === "admin") return { texture: photo, swatch: photo, sourceCrop: crop };
+    const tile = cropMaterialPhoto(photo, crop);
+    return { texture: tile, swatch: tile };
+  };
   let neutralRelief: string | undefined;
   for (const { name } of visiblePatterns) {
     if (isNeutralLizard(name) && process.env.SIMULATOR_LIZARD_RELIEF_V2_KEY) {
@@ -63,9 +73,9 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
     const hide = photoHideFor(name);
     if (hide) {
       const key = hide.name === "WHITE PYTHON" ? "SIMULATOR_WHITE_PYTHON_KEY" : "SIMULATOR_PHOTO_HIDES_KEY";
-      if (audience === "admin" && process.env[key]) {
+      if (process.env[key]) {
         try { patterns[name] = pair(hide.file, key, "image/webp"); }
-        catch { console.error(`Private photograph unavailable: ${name}`); }
+        catch { console.error(`Material photograph unavailable: ${name}`); }
       }
       continue;
     }
@@ -86,7 +96,7 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
       continue;
     }
     if (name === "WINE CROCODILE") {
-      if (audience === "admin" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
+      if (process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
         try {
           const photo = image("material-wine-crocodile-atlas", "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
           patterns[name] = { texture: photo, swatch: photo, sourceCrop: WINE_CROCODILE_CROP };
@@ -95,47 +105,33 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
       continue;
     }
     if (name === "MINT GOLD PEARL") {
-      if (audience === "admin" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
+      if (process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
         try {
-          const photo = image("material-mint-gold-pearl-photo", "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
-          patterns[name] = { texture: photo, swatch: photo, sourceCrop: MINT_GOLD_PEARL_CROP };
+          patterns[name] = croppedPhoto("material-mint-gold-pearl-photo", MINT_GOLD_PEARL_CROP);
         } catch { console.error("MINT GOLD PEARL photograph unavailable"); }
       }
       continue;
     }
     if (name === "SILVER SNAKE") {
-      if (audience === "admin" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
+      if (process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
         try {
-          const photo = image("material-silver-snake-photo", "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
-          patterns[name] = { texture: photo, swatch: photo, sourceCrop: SILVER_SNAKE_CROP };
+          patterns[name] = croppedPhoto("material-silver-snake-photo", SILVER_SNAKE_CROP);
         } catch { console.error("SILVER SNAKE photograph unavailable"); }
       }
       continue;
     }
     if (name === "GRAY LIZARD") {
-      // The existing private-photo key also protects this unmodified hide.
-      // Do not alias it to the black lizard's dyed atlas or expose it publicly.
-      if (audience === "admin" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
+      if (process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
         try {
-          const photo = image("material-gray-lizard-photo", "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
-          patterns[name] = {
-            texture: photo, swatch: photo,
-            sourceCrop: [300 / 1153, 260 / 2048, 800 / 1153, 800 / 2048],
-          };
+          patterns[name] = croppedPhoto("material-gray-lizard-photo", [300 / 1153, 260 / 2048, 800 / 1153, 800 / 2048]);
         } catch { console.error("GRAY LIZARD photograph unavailable"); }
       }
       continue;
     }
     if (name === "IVORY ORNAMENT") {
-      // Preserve the owner's photograph. Both the swatch and native panel
-      // renderer sample the same hand-free material region; studio access only.
-      if (audience === "admin" && process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
+      if (process.env.SIMULATOR_IVORY_ORNAMENT_KEY) {
         try {
-          const photo = image("material-ivory-ornament-photo", "SIMULATOR_IVORY_ORNAMENT_KEY", "image/jpeg");
-          patterns[name] = {
-            texture: photo, swatch: photo,
-            sourceCrop: [180 / 832, 170 / 870, 360 / 832, 360 / 870],
-          };
+          patterns[name] = croppedPhoto("material-ivory-ornament-photo", [180 / 832, 170 / 870, 360 / 832, 360 / 870]);
         } catch { console.error("IVORY ORNAMENT photograph unavailable"); }
       }
       continue;

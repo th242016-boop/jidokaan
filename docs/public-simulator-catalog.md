@@ -1,6 +1,16 @@
 # Released simulator catalog — 2026-10-21
 
-**2026-11-29 — current 2D customer catalog.** The customer Special studio
+**2026-11-30 — current 2D Special catalog.** Customers and recipients of the
+customer share link can select 44 pattern/finish IDs. GRAY LIZARD, SILVER SNAKE,
+MINT GOLD PEARL, WINE CROCODILE, NAVY CRACK, REAL CROCODILE, WHITE PYTHON and
+IVORY ORNAMENT now appear on both shoe models. MICRO HOUNDSTOOTH is still
+available in the 57-option administrator studio, but is excluded from the
+customer and share-link catalogs. WHITE PYTHON is distinct from WHITE LIZARD
+(internal ID WHITE SNAKE). SILVER SNAKE is distinct from the still-private
+SILVER WEAVE. Ordinary custom, enamel colors and pricing have not changed.
+
+
+**2026-11-29 — previous 2D customer catalog.** The customer Special studio
 (`/special`, including the existing customer share link) has 37 published
 pattern/finish IDs. It omits `SILVER WEAVE` and the red, orange, yellow, green,
 blue, navy and purple lizard variants. Black and white lizard remain available;

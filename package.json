@@ -58,6 +58,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^4.0.0",
+    "jpeg-js": "0.4.4",
     "kysely": "^0.28.5",
     "libphonenumber-js": "1.13.16",
     "lucide-react": "^0.510.0",

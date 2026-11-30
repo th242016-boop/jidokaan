@@ -20,10 +20,11 @@ const published = new Set(PUBLIC_SPECIAL_PATTERNS);
 // These stay available to the owner even though the customer now sees only
 // the black and white lizards and no silver weave. Populate them in the
 // synthetic owner catalog independently of the current publication policy.
-const retiredFromCustomer = ["SILVER WEAVE", "RED LIZARD", "ORANGE LIZARD", "YELLOW LIZARD",
+const promoted = {"GRAY LIZARD": "그레이 도마뱀", "SILVER SNAKE": "실버 스네이크", "MINT GOLD PEARL": "민트골드 펄", "WINE CROCODILE": "와인 크로커다일", "NAVY CRACK": "네이비 크랙", "REAL CROCODILE": "리얼 크로커다일", "WHITE PYTHON": "화이트 뱀피", "IVORY ORNAMENT": "IVORY ORNAMENT"};
+const retiredFromCustomer = ["MICRO HOUNDSTOOTH", "SILVER WEAVE", "RED LIZARD", "ORANGE LIZARD", "YELLOW LIZARD",
   "GREEN LIZARD", "BLUE LIZARD", "NAVY LIZARD", "PURPLE LIZARD"];
-const privatePatterns = ["GRAY CAMO", "WOODLAND CAMO", "WHITE PYTHON", "BLUE LEOPARD", "FLOWER D", ...retiredFromCustomer];
-const optionLabel = name => ({ "WHITE PYTHON": "화이트 뱀피", "BLUE LEOPARD": "블루레오파드", "BLACK SNAKE": "BLACK LIZARD", "WHITE SNAKE": "WHITE LIZARD" })[name] || name;
+const privatePatterns = ["GRAY CAMO", "WOODLAND CAMO", "BLUE LEOPARD", "FLOWER D", ...retiredFromCustomer];
+const optionLabel = name => ({ ...promoted, "BLUE LEOPARD": "블루레오파드", "BLACK SNAKE": "BLACK LIZARD", "WHITE SNAKE": "WHITE LIZARD" })[name] || name;
 const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMIcDD4DwADZAHAHYn3YwAAAABJRU5ErkJggg==";
 const fixture = process.env.PATTERN_TEST_ASSETS_JSON
   ? JSON.parse(await readFile(process.env.PATTERN_TEST_ASSETS_JSON, "utf8"))
@@ -80,7 +81,7 @@ try {
   const releasedOnly = async () => {
     await ready(); await noFinder();
     for (const name of published) assert.equal(await option("b", optionLabel(name)).count(), 1, `${name} missing from customer palette`);
-    for (const name of ["BLACK LIZARD", "WHITE LIZARD", "NATURAL SNAKE", "GREEN SNAKE", "MICRO HOUNDSTOOTH"])
+    for (const name of ["BLACK LIZARD", "WHITE LIZARD", "NATURAL SNAKE", "GREEN SNAKE", ...Object.values(promoted)])
       assert.equal(await option("b", name).count(), 1, `${name} must stay in the customer palette`);
     for (const name of retiredFromCustomer)
       assert.equal(await page.locator("[data-part]").getByTitle(name, { exact: true }).count(), 0, `${name} is still offered to a customer`);
@@ -89,6 +90,13 @@ try {
     assert.equal(await option("a", "Blue leopard").count(), 0);
     assert.equal(await page.getByRole("button", { name: "공유 링크 복사" }).count(), 0);
   };
+  async function checkPromoted(partCount) {
+    for (const [id, label] of Object.entries(promoted)) {
+      assert.equal(await page.locator("[data-part]").getByTitle(label, {exact: true}).count(), partCount, id);
+      await option("b", label).click(); await ready();
+      assert.equal(await option("b", label).getAttribute("aria-pressed"), "true", id);
+    }
+  }
   async function checkNeon(modelName, partCount, audience = "customer") {
     assert.equal(await page.getByTitle(neon, { exact: true }).count(), partCount);
     assert.equal(await option("b", neon).evaluate(el => el.style.backgroundColor), "rgb(234, 255, 6)");
@@ -151,10 +159,10 @@ try {
   console.log("PASS standard/special homepage CTAs, basic high/mid, persisted normal draft and finder removal");
 
   await page.goto(customer); await releasedOnly();
-  await model("High-cut").click(); await ready(); await checkNeon("high", 9);
+  await model("High-cut").click(); await ready(); await checkNeon("high", 9); await checkPromoted(9);
   await option("b", "FLOWER B").click(); await ready();
   await model("Mid-cut").click(); await releasedOnly();
-  await checkNeon("mid", 8);
+  await checkNeon("mid", 8); await checkPromoted(8);
   assert.equal(await page.locator('[data-part="g"]').count(), 0);
   await page.screenshot({ path: output + "/customer-special.png", fullPage: true });
   await page.evaluate(token => sessionStorage.setItem("jidokaan-admin-token", token), adminToken);

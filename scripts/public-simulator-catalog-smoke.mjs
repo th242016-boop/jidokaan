@@ -15,6 +15,18 @@ const reliefFile = "material-neutral-lizard-relief-v2.enc";
 const keyNames = ["SIMULATOR_SPECIAL_ASSET_KEY", "SIMULATOR_SPECIAL_PATTERN_KEY", "SIMULATOR_SPECIAL_METALLIC_KEY", "SIMULATOR_REFERENCE_MATERIALS_20261021_KEY", "SIMULATOR_SILVER_WEAVE_PHOTO_KEY", "SIMULATOR_BLACK_LIZARD_20261023_KEY", "SIMULATOR_BLACK_LIZARD_PLATES_KEY", "SIMULATOR_IVORY_ORNAMENT_KEY", "SIMULATOR_FLOWER_D_KEY", "SIMULATOR_BLUE_LEOPARD_KEY", "SIMULATOR_PHOTO_HIDES_KEY", "SIMULATOR_WHITE_PYTHON_KEY", reliefKey];
 const photoHides = { "NAVY CRACK": "navy-crack", "REAL CROCODILE": "real-crocodile", "WHITE PYTHON": "white-python" };
 const hideNames = Object.keys(photoHides);
+const jpeg = nativeRequire("jpeg-js");
+const sourcePhotos = new Map();
+const croppedPhotos = ["IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL"];
+for (const [n, name] of croppedPhotos.entries()) {
+  const width = 48, height = 64, data = Buffer.alloc(width * height * 4, 255);
+  for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
+    const i = (y * width + x)*4;
+    data[i] = x*5; data[i+1] = y*3; data[i+2] = n*65;
+  }
+  sourcePhotos.set("material-"+name.toLowerCase().replaceAll(" ","-")+"-photo.enc", Buffer.from(jpeg.encode({data, width, height}, 90).data));
+}
+
 for (const name of keyNames) assert.equal(process.env[name], undefined, "Run in isolation without live keys");
 assert.equal(process.env.SIMULATOR_SPECIAL_SHARE_TOKEN, undefined, "Run in isolation without a live share token");
 const shareToken = randomBytes(32).toString("hex");
@@ -47,7 +59,7 @@ for (const filename of filenames) {
     : /^material-(reference-lizard|reference-silver-weave|gray-camo|woodland-camo)(-swatch)?\.enc$/.test(filename) ? 3
     : /^material-(bronze|pink-gold)(-swatch)?\.enc$/.test(filename) ? 2 : filename.startsWith("material-") ? 1 : 0;
   const iv = randomBytes(12), cipher = createCipheriv("aes-256-gcm", keys[keyIndex], iv);
-  const body = Buffer.concat([cipher.update(Buffer.from(`fixture:${filename}`)), cipher.final()]);
+  const body = Buffer.concat([cipher.update(sourcePhotos.get(filename) ?? Buffer.from(`fixture:${filename}`)), cipher.final()]);
   encrypted[`./special-assets/${filename}`] = Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
 }
 const modules = {};
@@ -57,7 +69,7 @@ const load = async name => {
   const prepared = name === "simulator-special.server"
     ? source.replace(/import\.meta\.glob<string>\([\s\S]*?\);/, "__qaEncrypted;") : source;
   if (name === "simulator-special.server") assert.notEqual(prepared, source);
-  const code = ts.transpileModule(prepared, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  const code = ts.transpileModule(prepared, { compilerOptions: { esModuleInterop: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
   const dependencies = {};
   for (const match of code.matchAll(/require\("(\.[^"]+)"\)/g)) dependencies[match[1]] = match[1] === "./admin-auth.server"
     ? { assertSession: async token => { if (token !== "fixture-admin") throw Error("AUTH"); }, AUTH_HEADERS: { "cache-control": "no-store" } }
@@ -75,24 +87,26 @@ const patterns = await load("special-patterns"), codec = await load("pattern-ass
 const lizardNames = (await load("lizard-materials")).LIZARD_SURFACES.map(material => material.name);
 assert.equal(lizardNames.length, 9);
 const keptLizards = ["BLACK SNAKE", "WHITE SNAKE"]; // displayed as BLACK/WHITE LIZARD
-const withheld = ["SILVER WEAVE", ...["RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "NAVY", "PURPLE"].map(color => color + " LIZARD")];
+const promoted = ["GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "IVORY ORNAMENT", ...hideNames];
+const withheld = ["MICRO HOUNDSTOOTH", "SILVER WEAVE", ...["RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "NAVY", "PURPLE"].map(color => color + " LIZARD")];
 const finishDyes = ["RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "NAVY", "PURPLE", "KHAKI", "PINK", "WHITE", "GRAY", "BLACK"];
-const releasedNames = ["FLOWER B", "FLOWER C", ...keptLizards, "NATURAL SNAKE", "HOT PINK SNAKE", "ORANGE SNAKE", "SKY BLUE SNAKE", "GREEN SNAKE", "YELLOW SNAKE", "MICRO HOUNDSTOOTH", "BRONZE", "PINK GOLD",
+const releasedNames = ["FLOWER B", "FLOWER C", ...keptLizards, "NATURAL SNAKE", "HOT PINK SNAKE", "ORANGE SNAKE", "SKY BLUE SNAKE", "GREEN SNAKE", "YELLOW SNAKE", ...promoted, "BRONZE", "PINK GOLD",
   ...finishDyes.map(color => "MATTE " + color), ...finishDyes.map(color => color + " SUEDE")];
 const call = body => api.handleSpecialRequest(new Request("http://fixture/api/simulator-special", {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
 }));
 const payload = async body => { const response = await call({ token: body.audience === "public" ? undefined : "fixture-admin", action: "assets", model: "high", ...body }); assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store"); return response.json(); };
-const assertPublic = result => {
+const assertPublic = (result, unavailable = []) => {
   assert.equal(result.audience, "public"); assert.equal(result.swatch, undefined); assert.deepEqual(result.layers, {});
-  assert.deepEqual(Object.keys(result.patterns).sort(), [...releasedNames].sort());
-  for (const denied of ["FLOWER A", "FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames, ...withheld, "FUTURE MATERIAL"]) assert.equal(result.patterns[denied], undefined);
+  assert.deepEqual(Object.keys(result.patterns).sort(), releasedNames.filter(name => !unavailable.includes(name)).sort());
+  for (const denied of ["FLOWER A", "FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "BLUE LEOPARD", ...withheld, "FUTURE MATERIAL"]) assert.equal(result.patterns[denied], undefined);
 };
 try {
   keyNames.forEach((name, i) => { process.env[name] = keys[i].toString("base64"); });
   process.env.SIMULATOR_SPECIAL_SHARE_TOKEN = shareToken;
+  assert.equal(releasedNames.length, 44);
   assert.deepEqual([...policy.PUBLIC_SPECIAL_PATTERNS].sort(), [...releasedNames].sort());
-  for (const denied of ["FLOWER A", "FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames, ...withheld, "FUTURE MATERIAL"]) assert.equal(policy.isPublicSpecialPattern(denied), false);
+  for (const denied of ["FLOWER A", "FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "BLUE LEOPARD", ...withheld, "FUTURE MATERIAL"]) assert.equal(policy.isPublicSpecialPattern(denied), false);
   // Exercise the production relief and compare each complete catalog against the prior variant.
   const validReliefKey = process.env[reliefKey];
   const reliefPath = "./special-assets/" + reliefFile, validCipher = encrypted[reliefPath];
@@ -138,14 +152,14 @@ try {
     assert.equal(released.patternSources, undefined); assert.equal(released.patternRefs, undefined);
     const compact = await payload({ audience: "public", model, compact: true });
     assert.equal(compact.patterns, undefined);
-    assert.equal(compact.patternSources.length, 9);
+    assert.equal(compact.patternSources.length, 16);
     assert.equal(Object.keys(compact.patternRefs).length, releasedNames.length);
     assertPublic({ ...compact, patterns: codec.expandPatternAssets(compact) });
     assert.deepEqual(codec.expandPatternAssets(compact), released.patterns);
     assert.ok(JSON.stringify(compact).length < JSON.stringify(released).length);
     assert.deepEqual(codec.expandPatternAssets(released), released.patterns, "new client accepts legacy response");
     assert.deepEqual((await payload({ audience: "public", model, compact: "true" })).patterns, released.patterns, "only a boolean opt-in changes the wire format");
-    for (const asset of compact.patternSources) assert.doesNotMatch(Buffer.from(asset.texture.split(",")[1], "base64").toString(), /silver-weave|gray-camo|woodland-camo|ivory-ornament|gray-lizard|silver-snake|mint-gold-pearl|wine-crocodile|flower-d|blue-leopard|navy-crack|real-crocodile|white-python|fixture:swatch/);
+    for (const asset of compact.patternSources) assert.doesNotMatch(Buffer.from(asset.texture.split(",")[1], "base64").toString(), /silver-weave|gray-camo|woodland-camo|micro-houndstooth|flower-d|blue-leopard|fixture:swatch/);
     const admin = await payload({ audience: "admin", token: "fixture-admin", model });
     assert.equal(admin.audience, "admin"); assert.ok(admin.swatch); assert.ok(Object.keys(admin.layers).length);
     assert.equal(Object.keys(admin.patterns).length, 57);
@@ -188,25 +202,25 @@ try {
     assertPublic(await payload({ audience: "public", model, material: "FLOWER D" }));
     const ornament = admin.patterns["IVORY ORNAMENT"];
     assert.ok(ornament, `${model}: the new material must be available to administrators`);
-    assert.equal(Buffer.from(ornament.texture.split(",")[1], "base64").toString(), "fixture:material-ivory-ornament-photo.enc");
+    assert.deepEqual(Buffer.from(ornament.texture.split(",")[1], "base64"), sourcePhotos.get("material-ivory-ornament-photo.enc"));
     assert.equal(ornament.swatch, ornament.texture, "the button and leather mapping must sample the same unmodified photograph");
     assert.deepEqual(ornament.sourceCrop, [180 / 832, 170 / 870, 360 / 832, 360 / 870]);
     const grayLizard = admin.patterns["GRAY LIZARD"];
     assert.ok(grayLizard, `${model}: the original gray lizard must be available to administrators`);
-    assert.equal(Buffer.from(grayLizard.texture.split(",")[1], "base64").toString(), "fixture:material-gray-lizard-photo.enc");
+    assert.deepEqual(Buffer.from(grayLizard.texture.split(",")[1], "base64"), sourcePhotos.get("material-gray-lizard-photo.enc"));
     assert.equal(grayLizard.swatch, grayLizard.texture);
     assert.deepEqual(grayLizard.sourceCrop, [300 / 1153, 260 / 2048, 800 / 1153, 800 / 2048]);
     assert.notDeepEqual(grayLizard, admin.patterns["BLACK SNAKE"], "gray lizard is the supplied material, not a dye of the old black atlas");
     const silverSnake = admin.patterns["SILVER SNAKE"];
     assert.ok(silverSnake, `${model}: the supplied silver snake must be available to administrators`);
-    assert.equal(Buffer.from(silverSnake.texture.split(",")[1], "base64").toString(), "fixture:material-silver-snake-photo.enc");
+    assert.deepEqual(Buffer.from(silverSnake.texture.split(",")[1], "base64"), sourcePhotos.get("material-silver-snake-photo.enc"));
     assert.equal(silverSnake.swatch, silverSnake.texture, "silver snake swatch and panels sample one original photograph");
     assert.deepEqual(silverSnake.sourceCrop, [302 / 590, 177 / 831, 72 / 590, 72 / 831]);
     for (const name of ["NATURAL SNAKE", "BLACK SNAKE", "GRAY LIZARD"])
       assert.notDeepEqual(silverSnake, admin.patterns[name], "silver snake must not alias a different material's topology");
     const mintGoldPearl = admin.patterns["MINT GOLD PEARL"];
     assert.ok(mintGoldPearl, `${model}: mint gold pearl must be available to administrators`);
-    assert.equal(Buffer.from(mintGoldPearl.texture.split(",")[1], "base64").toString(), "fixture:material-mint-gold-pearl-photo.enc");
+    assert.deepEqual(Buffer.from(mintGoldPearl.texture.split(",")[1], "base64"), sourcePhotos.get("material-mint-gold-pearl-photo.enc"));
     assert.equal(mintGoldPearl.swatch, mintGoldPearl.texture, "mint gold pearl swatch and panels sample the user's original photograph");
     const mintCrop = (await load("mint-gold-pearl-material")).MINT_GOLD_PEARL_CROP;
     assert.deepEqual(mintGoldPearl.sourceCrop, mintCrop);
@@ -241,26 +255,36 @@ try {
     for (const name of lizardNames)
       assert.equal(expanded[name], expanded["BLACK SNAKE"], "all nine lizard colors share one decoded atlas object");
     assert.equal(expanded["MATTE RED"], expanded["MATTE BLACK"]);
-    for (const name of policy.PUBLIC_SPECIAL_PATTERNS) assert.deepEqual(admin.patterns[name], released.patterns[name]);
-    for (const name of ["FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames]) {
+    for (const name of policy.PUBLIC_SPECIAL_PATTERNS) {
+      const customer = released.patterns[name], owner = admin.patterns[name];
+      if (!croppedPhotos.includes(name)) { assert.deepEqual(customer, owner); continue; }
+      assert.ok(owner.sourceCrop);
+      assert.match(customer.texture, /^data:image\/png;base64,/);
+      assert.equal(customer.sourceCrop, undefined);
+      assert.equal(customer.swatch, customer.texture);
+      assert.notEqual(customer.texture, owner.texture);
+      const png = Buffer.from(customer.texture.split(",")[1], "base64");
+      assert.equal(png.readUInt32BE(16), Math.max(1, Math.round(owner.sourceCrop[2] * 48)));
+      assert.equal(png.readUInt32BE(20), Math.max(1, Math.round(owner.sourceCrop[3] * 64)));
+    }
+    for (const name of ["FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "BLUE LEOPARD", ...withheld]) {
       if (patterns.SPECIAL_PATTERNS.some(pattern => pattern.name === name)) assert.ok(admin.patterns[name], `${name} should be in the authenticated studio only`);
     }
   }
   const withPrivatePhotos = await payload({ audience: "admin" });
   const priorReleasedPatterns = (await payload({ audience: "public" })).patterns;
   const expectOnlyPhotosUnavailable = async unavailable => {
+    const releasedExpected = Object.fromEntries(Object.entries(priorReleasedPatterns).filter(([name]) => !unavailable.includes(name)));
     const expected = Object.fromEntries(Object.entries(withPrivatePhotos.patterns).filter(([name]) => !unavailable.includes(name)));
     for (const model of ["high", "mid"]) {
       const fullCatalog = await payload({ token: "fixture-admin", audience: "admin", model, compact: true });
       assert.deepEqual(codec.expandPatternAssets(fullCatalog), expected, "a failed photo must not affect unrelated administrator materials");
       assert.ok(fullCatalog.swatch); assert.ok(Object.keys(fullCatalog.layers).length, "FLOWER A remains available to the administrator");
       const customerLink = await payload({ token: undefined, shareToken, model, compact: true });
-      assert.deepEqual(codec.expandPatternAssets(customerLink), priorReleasedPatterns);
-      for (const material of ["FLOWER D", "IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames]) {
-        const released = await payload({ audience: "public", model, material });
-        assertPublic(released);
-        assert.deepEqual(released.patterns, priorReleasedPatterns, "private asset failures cannot affect the retained subset");
-      }
+      assert.deepEqual(codec.expandPatternAssets(customerLink), releasedExpected);
+      const released = await payload({ audience: "public", model });
+      assertPublic(released, unavailable);
+      assert.deepEqual(released.patterns, releasedExpected, "asset failures remove only affected materials while preserving customer restrictions");
     }
   };
   // A new private material cannot take an established catalog down if either
@@ -311,7 +335,7 @@ try {
     }
   }
   assert.deepEqual((await payload({ audience: "admin" })).patterns, withPrivatePhotos.patterns);
-  console.log("PASS new photo hides: private access only; wrong key and independently missing/damaged texture or swatch fail closed for both models");
+  console.log("PASS photo hides: identical released and admin textures; wrong key and independently missing/damaged texture or swatch fail closed for both models");
   const photographicMaterials = ["IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE"];
   delete process.env.SIMULATOR_IVORY_ORNAMENT_KEY;
   await expectOnlyPhotosUnavailable(photographicMaterials);
@@ -348,7 +372,7 @@ try {
   console.log("PASS private photos including FLOWER D, compact crops, independent key failures and per-source missing/corrupt isolation for both catalogs and models");
   const malformed = codec.expandPatternAssets({ patternSources: [{ texture: "source", swatch: "swatch" }], patternRefs: { "RED LIZARD": 0, "BLUE LIZARD": -1, "GREEN LIZARD": 10, "NAVY LIZARD": "0" } });
   assert.deepEqual(Object.keys(malformed), ["RED LIZARD"]);
-  console.log("PASS legacy/compact round-trip, 37 public references in 9 sources, one shared lizard atlas, admin private catalog and invalid-reference rejection");
+  console.log("PASS legacy/compact round-trip, 44 public references in 16 sources, one shared lizard atlas, admin private catalog and invalid-reference rejection");
   const cropped = { "FLOWER B": { texture: "same", swatch: "same", sourceCrop: [0, 0, 0.5, 0.5] }, "FLOWER C": { texture: "same", swatch: "same", sourceCrop: [0.5, 0.5, 0.5, 0.5] } };
   assert.deepEqual(codec.expandPatternAssets(codec.compactPatternAssets(cropped)), cropped, "distinct source crops must not share an alias");
   delete process.env.SIMULATOR_SILVER_WEAVE_PHOTO_KEY;
@@ -377,7 +401,7 @@ try {
   console.log("PASS preferred lizard family remains available without either older reference key");
   const expectPlatesFallback = async () => {
     const result = await payload({ audience: "public", compact: true });
-    assert.equal(result.patternSources.length, 10);
+    assert.equal(result.patternSources.length, 17);
     const expanded = codec.expandPatternAssets(result);
     assertPublic({ ...result, patterns: expanded });
     assert.equal(Buffer.from(expanded["BLACK SNAKE"].texture.split(",")[1], "base64").toString(), "fixture:material-black-lizard-20261023.enc");
@@ -423,7 +447,7 @@ try {
   const independentCatalog = (await payload({ audience: "public" })).patterns;
   const expectBlackFallback = async () => {
     const result = await payload({ audience: "public", compact: true });
-    assert.equal(result.patternSources.length, 9);
+    assert.equal(result.patternSources.length, 16);
     const expanded = codec.expandPatternAssets(result);
     assertPublic({ ...result, patterns: expanded });
     assert.equal(expanded["BLACK SNAKE"], expanded["WHITE SNAKE"]);
