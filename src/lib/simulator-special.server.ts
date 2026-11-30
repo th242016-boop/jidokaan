@@ -6,7 +6,7 @@ import { flowerPartsFor } from "./simulator-special";
 import { SPECIAL_PATTERNS, isMetallicPattern, type SpecialPatternAssets } from "./special-patterns";
 import { finishFor } from "./special-finishes";
 import { snakeMaterialFor } from "./snake-materials";
-import { isLizardPattern } from "./lizard-materials";
+import { isLizardPattern, isNeutralLizard, NEUTRAL_LIZARD_SURFACE } from "./lizard-materials";
 import { camouflageMaterialFor } from "./camouflage-materials";
 import { isPublicSpecialPattern, type SimulatorAudience } from "./simulator-catalog";
 import { compactPatternAssets } from "./pattern-asset-wire";
@@ -51,7 +51,15 @@ function patternAssets(audience: SimulatorAudience): SpecialPatternAssets {
     });
     return decoded.get(id)!;
   };
+  let neutralRelief: string | undefined;
   for (const { name } of visiblePatterns) {
+    if (isNeutralLizard(name) && process.env.SIMULATOR_LIZARD_RELIEF_V2_KEY) {
+      try {
+        neutralRelief ??= image("material-neutral-lizard-relief-v2", "SIMULATOR_LIZARD_RELIEF_V2_KEY", "image/webp");
+        patterns[name] = {texture: neutralRelief, swatch: neutralRelief, surface: NEUTRAL_LIZARD_SURFACE};
+        continue;
+      } catch { console.error("Neutral lizard relief unavailable"); }
+    }
     const hide = photoHideFor(name);
     if (hide) {
       const key = hide.name === "WHITE PYTHON" ? "SIMULATOR_WHITE_PYTHON_KEY" : "SIMULATOR_PHOTO_HIDES_KEY";

@@ -1,0 +1,4 @@
+# Neutral lizard leather · 2D Special
+The retained IDs BLACK SNAKE and WHITE SNAKE denote black and white lizard. They share one relief derived from the owner's November reference, not a recolored photograph. Other dyed lizards retain their existing plate atlas. Render the dye, folds and seam detail separately; keep each panel's original alpha. The black finished boot is the reference for scale and gloss. White is an interpretation of the same embossing; there is no white physical reference in this set.
+
+To rebuild the geometry, run python scripts/prepare-neutral-lizard-relief.py HIDE.webp OUTPUT.webp (requires Pillow, NumPy, SciPy). Use the full 1153 x 2048 hide reference, not the finished shoe. Do not put the input photograph or unencrypted tile in the public repository. The encrypted asset belongs under src/lib/special-assets; its runtime secret is SIMULATOR_LIZARD_RELIEF_V2_KEY on the same Railway production service. Keep existing material keys.

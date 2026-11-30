@@ -10,7 +10,9 @@ import ts from "typescript";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const nativeRequire = createRequire(import.meta.url);
-const keyNames = ["SIMULATOR_SPECIAL_ASSET_KEY", "SIMULATOR_SPECIAL_PATTERN_KEY", "SIMULATOR_SPECIAL_METALLIC_KEY", "SIMULATOR_REFERENCE_MATERIALS_20261021_KEY", "SIMULATOR_SILVER_WEAVE_PHOTO_KEY", "SIMULATOR_BLACK_LIZARD_20261023_KEY", "SIMULATOR_BLACK_LIZARD_PLATES_KEY", "SIMULATOR_IVORY_ORNAMENT_KEY", "SIMULATOR_FLOWER_D_KEY", "SIMULATOR_BLUE_LEOPARD_KEY", "SIMULATOR_PHOTO_HIDES_KEY", "SIMULATOR_WHITE_PYTHON_KEY"];
+const reliefKey = "SIMULATOR_LIZARD_RELIEF_V2_KEY";
+const reliefFile = "material-neutral-lizard-relief-v2.enc";
+const keyNames = ["SIMULATOR_SPECIAL_ASSET_KEY", "SIMULATOR_SPECIAL_PATTERN_KEY", "SIMULATOR_SPECIAL_METALLIC_KEY", "SIMULATOR_REFERENCE_MATERIALS_20261021_KEY", "SIMULATOR_SILVER_WEAVE_PHOTO_KEY", "SIMULATOR_BLACK_LIZARD_20261023_KEY", "SIMULATOR_BLACK_LIZARD_PLATES_KEY", "SIMULATOR_IVORY_ORNAMENT_KEY", "SIMULATOR_FLOWER_D_KEY", "SIMULATOR_BLUE_LEOPARD_KEY", "SIMULATOR_PHOTO_HIDES_KEY", "SIMULATOR_WHITE_PYTHON_KEY", reliefKey];
 const photoHides = { "NAVY CRACK": "navy-crack", "REAL CROCODILE": "real-crocodile", "WHITE PYTHON": "white-python" };
 const hideNames = Object.keys(photoHides);
 for (const name of keyNames) assert.equal(process.env[name], undefined, "Run in isolation without live keys");
@@ -19,6 +21,7 @@ const shareToken = randomBytes(32).toString("hex");
 const keys = keyNames.map(() => randomBytes(32));
 const encrypted = {};
 const filenames = new Set(await readdir(resolve(root, "src/lib/special-assets")));
+assert.ok(filenames.has(reliefFile), "the neutral relief must be bundled");
 for (const suffix of ["", "-swatch"])
   assert.ok(filenames.has(`material-blue-leopard${suffix}.enc`), "private blue leopard texture and swatch must both be bundled");
 for (const slug of Object.values(photoHides))
@@ -34,7 +37,7 @@ for (const name of ["reference-lizard", "reference-silver-weave", "gray-camo", "
   for (const suffix of ["", "-swatch"]) filenames.add(`material-${name}${suffix}.enc`);
 for (const filename of filenames) {
   if (!filename.endsWith(".enc")) continue;
-  const keyIndex = /^material-white-python(-swatch)?\.enc$/.test(filename) ? 11
+  const keyIndex = filename === reliefFile ? keyNames.indexOf(reliefKey) : /^material-white-python(-swatch)?\.enc$/.test(filename) ? 11
     : /^material-(navy-crack|real-crocodile)(-swatch)?\.enc$/.test(filename) ? 10
     : /^material-blue-leopard(-swatch)?\.enc$/.test(filename) ? 9 : filename === "material-flower-d-photo.enc" ? 8
     : filename === "material-wine-crocodile-atlas.enc" ? 7 : /^material-(ivory-ornament|gray-lizard|silver-snake|mint-gold-pearl|wine-crocodile)-photo\.enc$/.test(filename) ? 7
@@ -90,6 +93,41 @@ try {
   process.env.SIMULATOR_SPECIAL_SHARE_TOKEN = shareToken;
   assert.deepEqual([...policy.PUBLIC_SPECIAL_PATTERNS].sort(), [...releasedNames].sort());
   for (const denied of ["FLOWER A", "FLOWER D", "GRAY CAMO", "WOODLAND CAMO", "IVORY ORNAMENT", "GRAY LIZARD", "SILVER SNAKE", "MINT GOLD PEARL", "WINE CROCODILE", "BLUE LEOPARD", ...hideNames, ...withheld, "FUTURE MATERIAL"]) assert.equal(policy.isPublicSpecialPattern(denied), false);
+  // Exercise the production relief and compare each complete catalog against the prior variant.
+  const validReliefKey = process.env[reliefKey];
+  const reliefPath = "./special-assets/" + reliefFile, validCipher = encrypted[reliefPath];
+  delete process.env[reliefKey];
+  for (const model of ["high", "mid"]) {
+    for (const audience of ["public", "admin"]) {
+      const baseline = (await payload({ model, audience })).patterns;
+      process.env[reliefKey] = validReliefKey;
+      const desired = { ...baseline };
+      for (const name of keptLizards) {
+        const texture = "data:image/webp;base64," + Buffer.from("fixture:" + reliefFile).toString("base64");
+        desired[name] = { texture, swatch: texture, surface: "neutral-lizard-relief-v2" };
+      }
+      assert.deepEqual((await payload({ model, audience })).patterns, desired, "only black and white should change");
+      const decoded = codec.expandPatternAssets(await payload({ model, audience, compact: true }));
+      assert.deepEqual(decoded, desired, "compact and legacy response modes both carry the updated neutral surface");
+      assert.equal(decoded["WHITE SNAKE"], decoded["BLACK SNAKE"]);
+      if (audience === "public") {
+        assert.deepEqual(codec.expandPatternAssets(await payload({ token: undefined, shareToken, model, compact: true })), desired);
+      } else {
+        assert.notEqual(decoded["RED LIZARD"], decoded["BLACK SNAKE"]);
+      }
+      const expectPrevious = async () => assert.deepEqual(
+        codec.expandPatternAssets(await payload({ model, audience, compact: true })), baseline,
+        "missing, incorrect or corrupt neutral relief must retain exactly the prior catalog");
+      delete encrypted[reliefPath]; await expectPrevious();
+      const badCipher = Buffer.from(validCipher, "base64"); badCipher[badCipher.length-1] ^= 1;
+      encrypted[reliefPath] = badCipher.toString("base64"); await expectPrevious();
+      encrypted[reliefPath] = validCipher;
+      process.env[reliefKey] = randomBytes(32).toString("base64"); await expectPrevious();
+      delete process.env[reliefKey];
+    }
+  }
+  console.log("PASS public/share/admin and high/mid get only neutral relief; colored lizards and unrelated materials unchanged; missing/wrong-key/corrupted relief restores exact prior catalog");
+  // Leave the new key unset for the original catalog and full fallback-chain tests below.
   for (const model of ["high", "mid"]) {
     const released = await payload({ audience: "public", model }); assertPublic(released);
     const black = released.patterns["BLACK SNAKE"];

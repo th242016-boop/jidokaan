@@ -5,7 +5,7 @@ import { FLOWER_D_TILE, FLOWER_D_LIGHT, FLOWER_D_CUT_ANGLES, flowerDRepeatTextur
 import { BLUE_LEOPARD_TILE, BLUE_LEOPARD_LIGHT, blueLeopardRepeatTexture } from "./blue-leopard-material";
 import { PHOTO_HIDES, photoHideFor, photoHideCut } from "./photo-hide-materials";
 import { SNAKE_MATERIALS, recolorSnakePixels, snakeMaterialFor } from "./snake-materials";
-import { LIZARD_MATERIALS, lizardMaterialFor, recolorLizardPixels } from "./lizard-materials";
+import { LIZARD_MATERIALS, lizardMaterialFor, recolorLizardPixels, isNeutralLizard, NEUTRAL_LIZARD_SURFACE, neutralLizardTone } from "./lizard-materials";
 import { SILVER_SNAKE_LIGHT, SILVER_SNAKE_TILE, silverSnakeLinear } from "./silver-snake-material";
 import { MINT_GOLD_PEARL_LIGHT, MINT_GOLD_PEARL_TILE, mintGoldPearlLinear } from "./mint-gold-pearl-material";
 import { WINE_CROCODILE_LIGHT, WINE_CROCODILE_TILE, WINE_CROCODILE_SCALE, WINE_CROCODILE_LARGE_REGION, WINE_CROCODILE_SMALL_REGION } from "./wine-crocodile-material";
@@ -37,6 +37,7 @@ export const SPECIAL_PATTERNS = [
 ] as const;
 export type SpecialPatternName = typeof SPECIAL_PATTERNS[number]["name"];
 export type PatternAsset = {
+  surface?: typeof NEUTRAL_LIZARD_SURFACE;
   texture: string;
   swatch: string;
   /** Normalized x/y/width/height in the unmodified source photograph. */
@@ -141,7 +142,8 @@ export function surfaceLightProfile(name: SpecialPatternName) {
  * are not copied directly. Leather finishes use shared neutral microtexture and
  * independent base colors, with broad low-intensity light for surface curvature.
  */
-export function renderPatternPixels(source: ImageData, material: ImageData, name: SpecialPatternName, softReflection?: ImageData, fineDetail?: ImageData, part: PartId = "b", metalReflection?: ImageData): ImageData {
+export function renderPatternPixels(source: ImageData, material: ImageData, name: SpecialPatternName, softReflection?: ImageData, fineDetail?: ImageData, part: PartId = "b", metalReflection?: ImageData, surfaceType?: PatternAsset["surface"]): ImageData {
+  const neutral = isNeutralLizard(name) && surfaceType === NEUTRAL_LIZARD_SURFACE;
   if (name === "BLUE LEOPARD") material = blueLeopardRepeatTexture(material);
   if (name === "FLOWER D") material = flowerDRepeatTexture(material);
   const { width, height, data: src } = source;
@@ -159,8 +161,8 @@ export function renderPatternPixels(source: ImageData, material: ImageData, name
   const metallicSheen = (bronze ? [255, 211, 143] : [255, 222, 212]).map(value => LINEAR_RGB[value]);
   // Recolor before mapping; swatches use this identical pixel transfer.
   const surface = snake ? recolorSnakePixels(material, snake.name)
-    : lizard ? recolorLizardPixels(material, lizard.name) : material;
-  const tile = hideCut?.tileW ?? TILE_SIZE[name] ?? camouflageMaterialFor(name)?.tileSize ?? (lizard ? 820 : finish?.kind === "suede" ? 420 : 600);
+    : lizard && !neutral ? recolorLizardPixels(material, lizard.name) : material;
+  const tile = neutral ? 565 : hideCut?.tileW ?? TILE_SIZE[name] ?? camouflageMaterialFor(name)?.tileSize ?? (lizard ? 820 : finish?.kind === "suede" ? 420 : 600);
   const [cutU, cutV] = finish ? [0, 0]
     : (name === "WINE CROCODILE" ? WINE_CUT_OFFSETS[part] : undefined) ?? PANEL_CUT_OFFSETS[part] ?? [0, 0];
   // Neutral maps carry surface character only. Normalizing their average avoids
@@ -184,10 +186,10 @@ export function renderPatternPixels(source: ImageData, material: ImageData, name
   // The weave must repeat without inventing diamonds. Lizards use a wider atlas
   // cut once per panel, so no scale is split or mirrored at a repetition seam.
   const repeat = (value: number, size: number) => ((value % size) + size) % size;
-  const sample = name === "WHITE PYTHON" || name === "NAVY CRACK" || name === "BLUE LEOPARD" || name === "FLOWER D" || name === "SILVER WEAVE" || name === "SILVER SNAKE" || name === "MINT GOLD PEARL" || name === "WINE CROCODILE" ? repeat : mirror;
+  const sample = neutral || name === "WHITE PYTHON" || name === "NAVY CRACK" || name === "BLUE LEOPARD" || name === "FLOWER D" || name === "SILVER WEAVE" || name === "SILVER SNAKE" || name === "MINT GOLD PEARL" || name === "WINE CROCODILE" ? repeat : mirror;
   let lizardCut: { x: number; y: number; span: number } | undefined;
   let wineCut: { x: number; y: number; span: number; regionX: number; regionY: number; regionWidth: number; regionHeight: number } | undefined;
-  if (lizard || name === "GRAY LIZARD" || name === "WINE CROCODILE") {
+  if ((lizard && !neutral) || name === "GRAY LIZARD" || name === "WINE CROCODILE") {
     let minX = width, minY = height, maxX = 0, maxY = 0;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       if (!src[(y * width + x) * 4 + 3]) continue;
@@ -228,7 +230,7 @@ export function renderPatternPixels(source: ImageData, material: ImageData, name
     const warpedX = cos * dx - sin * dy + 18 * Math.sin(dy / 230);
     const warpedY = sin * dx + cos * dy + 12 * Math.sin(dx / 190);
     const u = lizardCut ? (warpedX - lizardCut.x) / lizardCut.span : warpedX / tile + cutU;
-    const v = lizardCut ? (warpedY - lizardCut.y) / lizardCut.span : warpedY / (hideCut?.tileH ?? tile) + cutV;
+    const v = lizardCut ? (warpedY - lizardCut.y) / lizardCut.span : warpedY / (neutral ? tile * material.height / material.width : hideCut?.tileH ?? tile) + cutV;
     // Reflect the crop at its edge to avoid an abrupt cut line. The selected
     // morphology and fixed motif scale survive even on long, narrow panels.
     const tx = wineCut ? wineCut.regionX + mirror(Math.floor(
@@ -240,6 +242,17 @@ export function renderPatternPixels(source: ImageData, material: ImageData, name
       : lizardCut ? Math.max(0, Math.min(material.height - 1, Math.floor(v * material.height)))
       : sample(Math.floor(v * material.height), material.height);
     const t = (ty * material.width + tx) * 4;
+    if (neutral) {
+      const guide = metalReflection?.data;
+      const fallback = softReflection ? Math.min(1, (softReflection.data[i+1] + softReflection.data[i+2]) / 460) : .16;
+      const confidence = guide ? Math.min(1, guide[i+3] / 105) : 0;
+      const light = guide ? (guide[i] * .213 + guide[i+1] * .715 + guide[i+2] * .072) / 255 * confidence + fallback * (1 - confidence) : fallback;
+      const base = neutralLizardTone(name === "WHITE SNAKE", material.data[t], light);
+      const detail = .39 + .61 * Math.min(1,src[i] / 150);
+      out.data[i] = out.data[i+1] = out.data[i+2] = base * detail;
+      out.data[i+3] = alpha;
+      continue;
+    }
     // Red-channel darkness retains seam/stitch detail without reusing the broad
     // white enamel highlights. The texture's own grain/specular detail remains.
     const shade = 0.2 + 0.8 * Math.pow(Math.min(1.04, src[i] / 235), 0.8);
@@ -505,7 +518,8 @@ export function loadPatternLayer(model: BootModel, part: PartId, name: SpecialPa
       const metallic = isMetallicPattern(name);
       const lightProfile = surfaceLightProfile(name);
       if (metallic || lightProfile) {
-        const metalUrl = photoLayerFor(part, "GOLD", { model });
+        const neutral = assets[name]?.surface === NEUTRAL_LIZARD_SURFACE && isNeutralLizard(name);
+        const metalUrl = photoLayerFor(part, neutral ? "BLACK" : "GOLD", { model });
         if (metalUrl) {
           metal.src = metalUrl;
           // A missing optional light map must not hide an otherwise available
@@ -513,7 +527,7 @@ export function loadPatternLayer(model: BootModel, part: PartId, name: SpecialPa
           const decoded = await metal.decode().then(() => true, () => false);
           if (decoded && metal.naturalWidth === source.naturalWidth && metal.naturalHeight === source.naturalHeight) {
             ctx.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
-            ctx.filter = `blur(${metallic ? (name === "BRONZE" ? 6 : 10) : lightProfile!.blur}px)`;
+            ctx.filter = `blur(${neutral ? 10 : metallic ? (name === "BRONZE" ? 6 : 10) : lightProfile!.blur}px)`;
             ctx.drawImage(metal, 0, 0);
             ctx.filter = "none";
             metalReflection = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
@@ -535,8 +549,12 @@ export function loadPatternLayer(model: BootModel, part: PartId, name: SpecialPa
         softReflection = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
       }
       const result = renderPatternPixels(sourcePixels,
-        textureCtx.getImageData(0, 0, materialCanvas.width, materialCanvas.height), name, softReflection, fineDetail, part, metalReflection);
-      await applyMaterialStitches(result, sourcePixels, model, part,
+        textureCtx.getImageData(0, 0, materialCanvas.width, materialCanvas.height), name, softReflection, fineDetail, part, metalReflection, assets[name]?.surface);
+      // On black-on-black leather the native thread is dyed to match. Reuse
+      // the tonal stitch transfer (including both native rows) without the
+      // ivory pigment that dense printed materials need for legibility.
+      const darkThread = name === "BLACK SNAKE" && assets[name]?.surface === NEUTRAL_LIZARD_SURFACE;
+      await applyMaterialStitches(result, sourcePixels, model, part, darkThread ? undefined :
         hide || name === "BLUE LEOPARD" || name === "FLOWER B" || name === "FLOWER D" || snakeMaterialFor(name) || lizardMaterialFor(name) || name === "GRAY LIZARD" || name === "SILVER SNAKE" || name === "MINT GOLD PEARL" || name === "WINE CROCODILE" || camouflageMaterialFor(name) || name === "SILVER WEAVE" || name === "MICRO HOUNDSTOOTH" || name === "IVORY ORNAMENT" || metallic
           ? "dense" : name === "FLOWER C" ? "regular" : undefined);
       ctx.putImageData(result, 0, 0);

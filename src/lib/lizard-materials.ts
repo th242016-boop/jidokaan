@@ -1,4 +1,4 @@
-// All nine lizard colorways use the same elongated-scale atlas. The legacy black /
+// The seven colored dyes use the legacy atlas. The legacy black /
 // white internal IDs remain compatible with saved selections; python is separate.
 export const LIZARD_MATERIALS = [
   { name: "RED LIZARD", label: "RED LIZARD", color: "#c51d2b", rgb: [197, 29, 43] },
@@ -18,7 +18,19 @@ export const LIZARD_SURFACES = [
 
 export type LizardMaterialName = typeof LIZARD_SURFACES[number]["name"];
 export type LizardSwatches = Partial<Record<LizardMaterialName, string>>;
-type LizardAssets = Partial<Record<LizardMaterialName, { swatch: string }>>;
+export const NEUTRAL_LIZARD_SURFACE = "neutral-lizard-relief-v2" as const;
+export const isNeutralLizard = (name: string) => name === "BLACK SNAKE" || name === "WHITE SNAKE";
+type LizardAssets = Partial<Record<LizardMaterialName, { swatch: string; surface?: string }>>;
+
+/** Display-space fit to the black finished shoe: dark flat scales, a narrow
+ * directional lip and restrained satin that follows the photographed panel. */
+export function neutralLizardTone(white: boolean, relief: number, light: number) {
+  const delta = relief - 128;
+  return white
+    ? 208 + 34 * Math.sqrt(light) + delta * (delta < 0 ? 0.48 : 0.29)
+    : 21 + 77 * light + 52 * light * light + delta * (delta < 0 ? 0.18 + 0.30 * light : 0.35 + 0.72 * light);
+}
+
 export const lizardMaterialFor = (name: string) => LIZARD_SURFACES.find(material => material.name === name);
 export const isLizardPattern = (name: string) =>
   name === "BLACK SNAKE" || name === "WHITE SNAKE" || Boolean(lizardMaterialFor(name));
@@ -84,6 +96,21 @@ export function loadLizardSwatches(assets: LizardAssets): Promise<LizardSwatches
       for (const material of LIZARD_SURFACES) {
         const swatch = assets[material.name]?.swatch;
         if (!swatch) continue;
+        if (assets[material.name]?.surface === NEUTRAL_LIZARD_SURFACE && isNeutralLizard(material.name)) {
+          image.src = swatch; await image.decode();
+          canvas.width = canvas.height = 112;
+          ctx.drawImage(image, image.naturalWidth * .37, image.naturalHeight * .32, image.naturalWidth * .29, image.naturalWidth * .29, 0, 0, 112, 112);
+          const thumb = ctx.getImageData(0, 0, 112, 112);
+          for (let y = 0; y < 112; y++) for (let x = 0; x < 112; x++) {
+            const i = (y * 112 + x) * 4;
+            const light = .14 + .55 * Math.exp(-((x * .008 + y * .004 - .53) ** 2) / .026);
+            const value = neutralLizardTone(material.name === "WHITE SNAKE", thumb.data[i], light);
+            thumb.data[i] = thumb.data[i+1] = thumb.data[i+2] = value;
+          }
+          ctx.putImageData(thumb, 0, 0); swatches[material.name] = canvas.toDataURL("image/png");
+          previousSource = undefined;
+          continue;
+        }
         if (previousSource !== swatch) {
           image.src = swatch;
           await image.decode();

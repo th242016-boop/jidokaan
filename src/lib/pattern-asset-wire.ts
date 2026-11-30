@@ -17,7 +17,7 @@ export function compactPatternAssets(patterns: SpecialPatternAssets): CompactPat
     if (!asset) continue;
     let bySwatch = byTexture.get(asset.texture);
     if (!bySwatch) { bySwatch = new Map(); byTexture.set(asset.texture, bySwatch); }
-    const swatchKey = JSON.stringify([asset.swatch, asset.sourceCrop ?? null]);
+    const swatchKey = JSON.stringify([asset.swatch, asset.sourceCrop ?? null, asset.surface ?? null]);
     let index = bySwatch.get(swatchKey);
     if (index === undefined) {
       index = patternSources.length;
