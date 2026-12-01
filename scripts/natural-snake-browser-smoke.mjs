@@ -212,7 +212,7 @@ try {
   const ordinary = {};
   for (const model of ["high", "mid"]) {
     await page.getByRole("button", { name: model === "high" ? "장목" : "중목", exact: true }).click(); await imagesReady();
-    await select("b", model === "high" ? "AQUA" : "RED", false);
+    await select("b", model === "high" ? "MINT" : "RED", false);
     await select("c", model === "high" ? "BLUE" : "MINT", false);
     ordinary[model] = await layers();
     report.ordinary.push({ model, layers: ordinary[model].length });

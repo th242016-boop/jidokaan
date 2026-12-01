@@ -360,6 +360,26 @@ try {
     assert.equal(useStore.getState().cart.length, 1);
     assert.equal(useStore.getState().cart[0].partNames.b, "RED");
   });
+  await check("new customer cart lines retire Aqua without altering historical cart lines", async () => {
+    const { useStore } = await server.ssrLoadModule("/src/lib/store.ts");
+    for (const model of ["high", "mid"]) {
+      useStore.getState().clearCart();
+      const old = { ...sim.defaultPartNames(), ...(model === "mid" ? { model } : {}), b: "MINT", i: "AQUA", l: "AQUA" };
+      const colors = design.designColors(old);
+      const product = model === "mid" ? "drone-mid" : "drone-custom";
+      useStore.getState().addToCart(product, 1, { partNames: old, partColors: colors, size: "265", sizeFit: "men", openCart: false });
+      useStore.setState({ draftPartNames: old, draftParts: colors });
+      useStore.getState().addCustomBoot(1, false);
+      const [historical, fresh] = useStore.getState().cart;
+      assert.deepEqual(historical.partNames, old);
+      assert.deepEqual(historical.partColors, colors);
+      assert.equal(fresh.productId, product);
+      assert.deepEqual(fresh.partNames, { ...old, i: "WHITE", l: "WHITE" });
+      assert.deepEqual(fresh.partColors, design.designColors(fresh.partNames));
+    }
+    useStore.getState().resetDraft();
+    useStore.getState().clearCart();
+  });
   await check("high/mid drafts and carts remain separate; mid order metadata survives", async () => {
     const { useStore } = await server.ssrLoadModule("/src/lib/store.ts");
     useStore.getState().clearCart();

@@ -106,16 +106,13 @@ try {
   for (const model of ["high", "mid"]) {
     await page.getByRole("button", { name: model === "high" ? "장목" : "중목", exact: true }).click(); await imagesReady();
     for (const part of partsFor(model)) {
-      assert.equal(await option(part, "AQUA").count(), 1); assert.equal(await option(part, "MINT").count(), 1);
-      await select(part, "AQUA", false);
-      const url = (await layers()).find(src => new RegExp(`/${part}(?:-|/)aqua\\.png`).test(src));
-      assert.ok(url, `${model} ${part}: actual AQUA asset selected`);
-      await inspect(model, part, "AQUA", url);
+      assert.equal(await option(part, "AQUA").count(), 0); assert.equal(await option(part, "MINT").count(), 1);
+      await select(part, "MINT", false);
     }
     for (const part of ["a", "k", "laces"]) assert.equal(await option(part, "AQUA").count(), 0);
-    await preview.screenshot({ path: `${output}/${model}-ordinary-all-aqua.png` });
+    await preview.screenshot({ path: `${output}/${model}-ordinary-all-mint.png` });
     await page.reload(); await imagesReady();
-    for (const part of partsFor(model)) assert.equal(await option(part, "AQUA").getAttribute("aria-pressed"), "true", "AQUA persists after reload");
+    for (const part of partsFor(model)) assert.equal(await option(part, "MINT").getAttribute("aria-pressed"), "true", "MINT persists after reload");
   }
   await page.getByRole("button", { name: "장목", exact: true }).click(); await imagesReady();
   await page.evaluate(() => sessionStorage.setItem("jidokaan-admin-token", "expansion-local-test")); await page.reload();
@@ -137,6 +134,12 @@ try {
       assert.deepEqual(names.filter(n => n.startsWith("MATTE ")), finishes.slice(0, colors.length));
       assert.deepEqual(names.filter(n => n.endsWith(" SUEDE")), finishes.slice(colors.length));
     }
+    for (const part of parts) {
+      await select(part, "AQUA");
+      const url = (await layers()).find(src => new RegExp(`/${part}(?:-|/)aqua\\.png`).test(src));
+      assert.ok(url, `${model} ${part}: actual AQUA asset selected`);
+      await inspect(model, part, "AQUA", url);
+    }
     await exportImage(`${model}-aqua-through-capture`);
     for (const part of parts) await select(part, "BLACK");
     const original = await layers();
@@ -155,7 +158,7 @@ try {
     report.palette.push({ model, parts: parts.length, finishCount: finishes.length, whiteSnakeCount: parts.length });
     await select("b", model === "high" ? "MATTE KHAKI" : "PINK SUEDE");
     await select("c", model === "high" ? "PURPLE SUEDE" : "MATTE NAVY");
-    console.log(`PASS ${model}: AQUA persistence/capture, 24 finish options on each leather part, all B color renders, all-part matte/suede/white-snake alpha and exports`);
+    console.log(`PASS ${model}: customer MINT persistence / admin AQUA capture, 24 finish options on each leather part, all B color renders, all-part matte/suede/white-snake alpha and exports`);
   }
 
   await page.getByRole("button", { name: "장목", exact: true }).click(); await ready();
@@ -258,7 +261,7 @@ try {
     assert.ok(fits, `${name}: mobile label fits`);
   }
   await page.getByRole("button", { name: "스페셜", exact: true }).click(); await imagesReady();
-  for (const part of partsFor("high")) assert.equal(await option(part, "AQUA").getAttribute("aria-pressed"), "true", "Special changes do not overwrite ordinary AQUA draft");
+  for (const part of partsFor("high")) assert.equal(await option(part, "MINT").getAttribute("aria-pressed"), "true", "Special changes do not overwrite ordinary MINT draft");
   assert.equal(await group("beads").count(), 0);
   await page.getByRole("button", { name: "스페셜", exact: true }).click(); await ready();
   await page.evaluate(() => { sessionStorage.removeItem("jidokaan-admin-token"); window.dispatchEvent(new Event("focus")); });

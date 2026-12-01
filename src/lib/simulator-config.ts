@@ -134,8 +134,23 @@ export type PartColors = Record<PartId, string>;
 export type BootModel = "high" | "mid";
 export type PartColorNames = Record<PartId, string> & { model?: BootModel };
 
-export function paletteFor(part: PartDef): ColorOpt[] {
-  return part.type === "basic" ? BASIC_COLORS : FULL_COLORS;
+/** Keep the master palette and photo layers intact for the studio and past orders. */
+export const isCustomerColorAvailable = (name: string) => name !== "AQUA";
+const CUSTOMER_COLORS = FULL_COLORS.filter(({ name }) => isCustomerColorAvailable(name));
+
+export function paletteFor(part: PartDef, privateCatalog = false): ColorOpt[] {
+  return part.type === "basic" ? BASIC_COLORS : privateCatalog ? FULL_COLORS : CUSTOMER_COLORS;
+}
+
+/** Project an older draft for the customer preview and new cart lines without changing its source. */
+export function sanitizeCustomerPartNames(names: PartColorNames): PartColorNames {
+  if (SIM_PARTS.every(({ id }) => isCustomerColorAvailable(names[id]))) return names;
+  const next = { ...names };
+  for (const { id } of SIM_PARTS) {
+    if (!isCustomerColorAvailable(next[id])) next[id] = "WHITE";
+  }
+  next.l = linkedLColor(next.d, "", next.i, "", next.a, "").name;
+  return next;
 }
 
 export function colorByName(name: string): ColorOpt | undefined {

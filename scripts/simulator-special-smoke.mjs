@@ -174,7 +174,7 @@ try {
     assert.equal(special.selectBeads(initial, "WHITE"), initial);
     assert.equal(special.beadSelection(initial), "NONE");
   });
-  await check("public AQUA is selectable, serializable and order-valid on every available leather panel", async () => {
+  await check("AQUA stays admin-only; both customer models retain MINT and migrate only retired draft panels", async () => {
     const mintIndex = sim.FULL_COLORS.findIndex(color => color.name === "MINT");
     assert.equal(sim.FULL_COLORS[mintIndex + 1].name, "AQUA");
     assert.notEqual(sim.colorByName("AQUA").color, sim.colorByName("MINT").color);
@@ -184,8 +184,19 @@ try {
       for (const part of supported) {
         const names = { ...initial, [part]: "AQUA" };
         names.l = sim.linkedLColor(names.d, "", names.i, "", names.a, "").name;
+        const pane = sim.SIM_PARTS.find(item => item.id === part);
+        const admin = sim.paletteFor(pane, true).map(item => item.name);
+        assert.ok(admin.includes("AQUA") && admin.includes("MINT"));
+        assert.deepEqual(sim.paletteFor(pane).map(item => item.name), admin.filter(name => name !== "AQUA"));
+        const migrated = sim.sanitizeCustomerPartNames(names);
+        assert.equal(migrated[part], "WHITE");
+        assert.equal(migrated.l, sim.linkedLColor(migrated.d, "", migrated.i, "", migrated.a, "").name);
+        assert.ok(design.completeDesign(migrated));
+        const mint = { ...names, [part]: "MINT" };
+        mint.l = sim.linkedLColor(mint.d, "", mint.i, "", mint.a, "").name;
+        assert.deepEqual(sim.sanitizeCustomerPartNames(mint), mint);
         const complete = design.completeDesign(JSON.parse(JSON.stringify(names)));
-        assert.ok(complete, `${model} ${part}: AQUA ordinary order is complete`);
+        assert.ok(complete, `${model} ${part}: historical AQUA specification remains readable`);
         assert.equal(complete[part], "AQUA");
         assert.match(design.designKey(complete), new RegExp(`${part}:AQUA`));
         const url = sim.photoLayerFor(part, "AQUA", names);

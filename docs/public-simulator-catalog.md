@@ -1,5 +1,11 @@
 # Released simulator catalog — 2026-10-21
 
+**2026-12-01 — customer color availability.** AQUA is no longer selectable in
+either customer studio (basic or Special, high or mid). MINT remains available.
+The authenticated administrator studio keeps AQUA. A prior AQUA draft opens
+with affected panels white on customer screens; linked trim follows its usual
+rule. This does not rewrite the source draft, existing cart lines, or orders.
+
 **2026-11-30 — current 2D Special catalog.** Customers and recipients of the
 customer share link can select 44 pattern/finish IDs. GRAY LIZARD, SILVER SNAKE,
 MINT GOLD PEARL, WINE CROCODILE, NAVY CRACK, REAL CROCODILE, WHITE PYTHON and

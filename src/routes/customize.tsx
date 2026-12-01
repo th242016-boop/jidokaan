@@ -310,9 +310,10 @@ export function CustomizePage({ lang, entry, shareToken }: {
               .filter((p) => PICKABLE_PARTS.includes(p.id))
               .map((part) => {
                 const supplied = REAL_LAYERS[part.id];
+                const availableColors = paletteFor(part, special.canUsePrivateCatalog);
                 const standardPalette = supplied
-                  ? paletteFor(part).filter((o) => o.name === "WHITE" || Boolean(supplied[o.name]))
-                  : paletteFor(part);
+                  ? availableColors.filter((o) => o.name === "WHITE" || Boolean(supplied[o.name]))
+                  : availableColors;
                 const pal = special.enabled && part.id === "a" ? MESH_COLORS.map(name => colorByName(name)!)
                   : special.enabled && specialSolidPartsFor(model).includes(part.id) ? [...standardPalette, ...specialSolidColorsFor(special.canUsePrivateCatalog)]
                   : standardPalette;

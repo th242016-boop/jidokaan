@@ -10,8 +10,10 @@ import { currencyForDestination, normalizeShippingCountry, writeShippingCountryS
 import {
   defaultPartColors,
   defaultPartNames,
+  isCustomerColorAvailable,
   linkedLColor,
   modelOf,
+  sanitizeCustomerPartNames,
   type BootModel,
   type PartColorNames,
   type PartColors,
@@ -140,22 +142,25 @@ function itemKey(
 function customBootItem({ draftParts, draftPartNames, draftSize, draftFit, draftSpecialOrder }: Pick<
   StoreState, "draftParts" | "draftPartNames" | "draftSize" | "draftFit" | "draftSpecialOrder"
 >): Omit<CartItem, "qty"> {
+  const names = sanitizeCustomerPartNames(draftPartNames);
+  const colors = { ...draftParts };
+  if (names !== draftPartNames) {
+    const defaults = defaultPartColors();
+    for (const id of Object.keys(defaults) as PartId[]) {
+      if (!isCustomerColorAvailable(draftPartNames[id])) colors[id] = defaults[id];
+    }
+  }
   const linked = linkedLColor(
-    draftPartNames.d,
-    draftParts.d,
-    draftPartNames.i,
-    draftParts.i,
-    draftPartNames.a,
-    draftParts.a,
+    names.d, colors.d, names.i, colors.i, names.a, colors.a,
   );
   return {
     productId: modelOf(draftPartNames) === "mid" ? "drone-mid" : "drone-custom",
     size: draftSize,
     specialOrder: draftSpecialOrder,
     sizeFit: draftFit,
-    partColors: { ...draftParts, l: linked.color },
-    partNames: { ...draftPartNames, l: linked.name },
-    color: draftParts.a,
+    partColors: { ...colors, l: linked.color },
+    partNames: { ...names, l: linked.name },
+    color: colors.a,
   };
 }
 

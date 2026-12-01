@@ -69,9 +69,21 @@ try {
     await save.waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Save special design" && !b.disabled));
   };
+  async function checkAquaPalette(privateStudio = false) {
+    const mints = page.locator("[data-part]").getByTitle("Mint", { exact: true });
+    const aqua = page.locator("[data-part]").getByTitle("Aqua", { exact: true });
+    const leatherPanels = await page.locator('[data-part="g"]').count() ? 9 : 8;
+    assert.equal(await mints.count(), leatherPanels, "Mint remains on every leather panel");
+    assert.equal(await aqua.count(), privateStudio ? leatherPanels : 0, "Aqua belongs only to the private studio");
+    if (privateStudio) {
+      await option("b", "Aqua").click(); await ready();
+      assert.equal(await option("b", "Aqua").getAttribute("aria-pressed"), "true");
+    }
+  }
   const noFinder = async () => assert.equal(await page.getByText(/find your custom style|나와 어울리는 커스텀 찾기/i).count(), 0);
   const onlyBasic = async () => {
     await option("b", "Red").waitFor();
+    await checkAquaPalette();
     assert.equal(await save.count(), 0);
     assert.equal(await page.getByTitle(neon, { exact: true }).count(), 0);
     assert.equal(await option("b", "FLOWER B").count(), 0);
@@ -79,7 +91,7 @@ try {
     await noFinder();
   };
   const releasedOnly = async () => {
-    await ready(); await noFinder();
+    await ready(); await noFinder(); await checkAquaPalette();
     for (const name of published) assert.equal(await option("b", optionLabel(name)).count(), 1, `${name} missing from customer palette`);
     for (const name of ["BLACK LIZARD", "WHITE LIZARD", "NATURAL SNAKE", "GREEN SNAKE", ...Object.values(promoted)])
       assert.equal(await option("b", name).count(), 1, `${name} must stay in the customer palette`);
@@ -153,6 +165,26 @@ try {
   await page.reload(); await onlyBasic();
   assert.equal(await option("b", "Red").getAttribute("aria-pressed"), "true");
   const ordinaryDraft = () => page.evaluate(() => JSON.parse(localStorage.getItem("jidokaan-store-v32")).state.draftPartNames);
+  // An old customer can arrive with Aqua in both the active and saved model.
+  // The unrelated Red and Mint panels must survive while the hidden L is repaired.
+  await page.evaluate(() => {
+    const key = "jidokaan-store-v32", item = JSON.parse(localStorage.getItem(key));
+    const seed = (names, colors) => {
+      Object.assign(names, { c: "MINT", i: "AQUA", l: "AQUA" });
+      Object.assign(colors, { c: "#3aa89a", i: "#16a3b4", l: "#16a3b4" });
+    };
+    seed(item.state.draftPartNames, item.state.draftParts);
+    seed(item.state.modelDrafts.mid.names, item.state.modelDrafts.mid.parts);
+    localStorage.setItem(key, JSON.stringify(item));
+  });
+  await page.reload(); await onlyBasic();
+  for (const cut of ["Mid-cut", "High-cut"]) {
+    await model(cut).click(); await onlyBasic();
+    assert.equal(await option("i", "White").getAttribute("aria-pressed"), "true", "Old Aqua panel returns to native White");
+    assert.equal(await option("c", "Mint").getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator('img[src*="aqua.png"]').count(), 0, "Neither the old panel nor its linked line renders Aqua");
+  }
+  assert.equal(await option("b", "Red").getAttribute("aria-pressed"), "true");
   const normal = await ordinaryDraft();
   assert.equal(requests.length, 0, "Basic entry must not fetch a special catalog");
   await page.screenshot({ path: output + "/ordinary.png", fullPage: true });
@@ -184,7 +216,7 @@ try {
   assert.equal(url.pathname, "/customize"); assert.equal(url.searchParams.get("studio"), "admin");
   await page.goto(admin); await ready(); await noFinder();
   await model("High-cut").click(); await ready();
-  await checkNeon("high", 9, "owner");
+  await checkAquaPalette(true); await checkNeon("high", 9, "owner");
   for (const name of [...published, ...privatePatterns, "FLOWER A"])
     assert.equal(await option("b", optionLabel(name)).count(), 1, `${name} missing from owner palette`);
   assert.equal(await option("a", "Blue leopard").count(), 1);
@@ -194,7 +226,7 @@ try {
   const download = page.waitForEvent("download"); await save.click();
   await (await download).saveAs(output + "/owner-special.jpg");
   await model("Mid-cut").click(); await ready();
-  await checkNeon("mid", 8, "owner");
+  await checkAquaPalette(true); await checkNeon("mid", 8, "owner");
   for (const name of retiredFromCustomer) assert.equal(await option("b", name).count(), 1);
   await option("e", "RED LIZARD").click(); await ready();
   assert.equal(await page.locator('[data-part="g"]').count(), 0);

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ADMIN_SESSION_EVENT, readAdminToken } from "./admin-session";
-import { modelOf, type BootModel, type PartColorNames, type PartId } from "./simulator-config";
+import { isCustomerColorAvailable, modelOf, sanitizeCustomerPartNames, type BootModel, type PartColorNames, type PartId } from "./simulator-config";
 import { createWhiteSpecialDraft, selectSpecial, specialOverrides, specialSolidOverrides, meshSelection, laceSelection, beadSelection, selectMesh, selectMeshPattern, selectLaces, selectBeads, type MeshPatternName, type SpecialAssets, type SpecialDraft } from "./simulator-special";
 import { MESH_COLORS, LACE_COLORS, type MeshColor, type LaceColor } from "./mesh-laces";
 import type { BeadSelection } from "./bead-material";
@@ -40,7 +40,7 @@ function copySpecialDraft(draft: SpecialDraft): SpecialDraft {
 }
 
 export function useSpecialSimulator(
-  model: BootModel, baseNames: PartColorNames, entry: SimulatorEntry = "basic", shareToken?: string,
+  model: BootModel, persistedNames: PartColorNames, entry: SimulatorEntry = "basic", shareToken?: string,
 ) {
   // A customer preview always uses customer credentials, including for a signed-in owner.
   const credential = entry === "admin" ? readAdminToken() : shareToken;
@@ -49,6 +49,12 @@ export function useSpecialSimulator(
   const available = entry !== "basic" && matchesEntry && access.allowed;
   const accessChecked = entry === "basic" || matchesEntry;
   const audience: SimulatorAudience = available && entry === "admin" ? "admin" : "public";
+  // Project the shared ordinary draft for this audience without rewriting the
+  // owner's saved colors when opening a customer view on the same device.
+  const baseNames = useMemo(
+    () => audience === "admin" ? persistedNames : sanitizeCustomerPartNames(persistedNames),
+    [audience, persistedNames],
+  );
   const audienceRef = useRef<SimulatorAudience>("public");
   const granted = useRef(false);
   const [active, setActive] = useState(false);
@@ -261,7 +267,9 @@ export function useSpecialSimulator(
       updateDraft(current => selectBeads(current, color));
     },
     select: (part: PartId, name: string) => {
-      if (audience === "public" && (name === FLOWER_A || (isSpecialPattern(name) && !isPublicSpecialPattern(name)))) return;
+      if (audience === "public" && (
+        !isCustomerColorAvailable(name) || name === FLOWER_A || (isSpecialPattern(name) && !isPublicSpecialPattern(name))
+      )) return;
       if (isSpecialSolid(name) && !isSpecialSolidAvailable(name, audience === "admin")) return;
       if (!currentAssets || busy || (isSpecialSolid(name) && !solids.ready) || (isSpecialPattern(name) && !currentAssets.patterns?.[name])) return;
       updateDraft(current => selectSpecial(current, part, name));
