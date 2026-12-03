@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { CartDrawer } from "@/components/store/cart-drawer";
 import { useCatalog } from "@/lib/use-catalog";
 import { customerStudioName, simulatorUiCopy } from "@/lib/simulator-ui-copy";
+import { simulatorColorNoticeCopy } from "@/lib/simulator-color-notice-copy";
 import { IS_REVIEW_PREVIEW } from "@/lib/review-preview";
 import { startOverseasCheckout, t } from "@/lib/i18n";
 import {
@@ -99,6 +100,7 @@ export function CustomizePage({ lang, entry, shareToken }: {
   const dict = t(locale);
   const copy = storefrontDetailCopy(locale);
   const simulatorCopy = simulatorUiCopy(locale);
+  const colorNotice = simulatorColorNoticeCopy(lang ?? locale);
   const { catalog } = useCatalog();
   const previewPaneRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -233,7 +235,7 @@ export function CustomizePage({ lang, entry, shareToken }: {
       </div>
 
       <aside className="relative z-30 flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-y-auto overscroll-contain border-t border-[#ddd] bg-white pointer-events-auto lg:w-[42%] lg:flex-none lg:overflow-hidden lg:border-t-0 lg:border-l">
-        <div className="shrink-0 border-b border-[#eee] bg-white px-3 py-3 md:px-5 md:py-6">
+        <div className={cn("shrink-0 bg-white px-3 pt-3 md:px-5 md:pt-6", entry === "admin" ? "border-b border-[#eee] pb-3 md:pb-6" : "pb-2")}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="m-0 text-2xl font-black tracking-[1px] text-black uppercase">
@@ -291,15 +293,33 @@ export function CustomizePage({ lang, entry, shareToken }: {
           {special.enabled && special.solidsFailed && <p role="alert" className="mt-2 text-xs text-red-700">{copy.materialError}</p>}
           {special.enabled && special.patternsFailed && <p role="alert" className="mt-2 text-xs text-red-700">{copy.materialError}</p>}
           {special.enabled && <p role="status" className="mt-2 text-[11px] text-neutral-600">{special.busy ? copy.loading : copy.saveDesign}</p>}
-          <p className="mt-1.5 mb-0 hidden md:flex items-center text-[11px] font-semibold tracking-[0.5px] text-[#d0021b]">
+          {entry === "admin" && <p className="mt-1.5 mb-0 hidden md:flex items-center text-[11px] font-semibold tracking-[0.5px] text-[#d0021b]">
             <span className="mr-1.5 text-sm">ⓘ</span>
             {dict.custom.guide2d}
-          </p>
+          </p>}
         </div>
 
         {/* Mobile scrolls all controls together so a tall order footer cannot
             squeeze the palette out of a short portrait or landscape viewport. */}
         <div className="min-h-0 flex-none lg:flex-1 lg:overflow-y-auto">
+          {entry !== "admin" && (
+            <div className="border-b border-[#eee] px-3 pb-3 md:px-5">
+              <section aria-labelledby="color-notice-title" className="flex max-w-[34rem] items-center gap-3 rounded-md border border-[#d08086] bg-[#fffafa] p-2.5 text-[#a51825] sm:gap-4">
+                <div className="relative flex size-[76px] shrink-0 items-center justify-center overflow-hidden rounded-sm border border-[#b62631] bg-[#898989] sm:size-24">
+                  <img src="/simulator/multicolor-consultation-example.webp" width="747" height="930" alt={colorNotice.example} className="h-full w-full object-contain" />
+                  <span aria-hidden="true" className="absolute right-0.5 top-0.5 grid size-5 place-items-center rounded-full border-2 border-white bg-[#b51e2b] text-white"><X className="size-3.5" strokeWidth={3} /></span>
+                </div>
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <h2 id="color-notice-title" className="m-0 text-[16px] leading-tight font-extrabold sm:text-[18px]">{colorNotice.title}</h2>
+                  <p className="mt-1 mb-0 text-[14px] leading-snug font-semibold sm:text-[15px]">{colorNotice.detail}</p>
+                </div>
+              </section>
+              <p className="mt-2 mb-0 hidden items-center text-[11px] font-semibold tracking-[0.5px] text-[#d0021b] md:flex">
+                <span className="mr-1.5 text-sm">ⓘ</span>
+                {dict.custom.guide2d}
+              </p>
+            </div>
+          )}
           <div className="px-3 pt-3 pb-5 md:px-5 md:pt-5 md:pb-8">
             {PICKABLE_PARTS.length === 0 ? (
               <p className="text-sm leading-relaxed text-neutral-500">
