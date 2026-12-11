@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowUp, MessageCircle, Minus, Plus } from "lucide-react";
 import type { Locale } from "@/lib/i18n";
 import { prepareLiveChatInquiry } from "@/lib/live-chat-inquiry";
+import { specialOrderContactHref } from "@/lib/special-order-copy";
 import { liveChatCopy } from "./live-chat-copy";
 import "./live-chat.css";
 
@@ -30,7 +31,7 @@ export function LiveChat({ locale, shippingCountry }: Props) {
 
   useEffect(() => {
     const probe = new AbortController();
-    fetch("/api/live-chat", { cache: "no-store", signal: probe.signal })
+    fetch(`/api/live-chat?shippingCountry=${encodeURIComponent(shippingCountry)}`, { cache: "no-store", signal: probe.signal })
       .then(async (response) => {
         if (!response.ok) return;
         const data = await response.json();
@@ -42,7 +43,7 @@ export function LiveChat({ locale, shippingCountry }: Props) {
       request.current?.abort();
       request.current = null;
     };
-  }, []);
+  }, [shippingCountry]);
 
   useEffect(() => {
     if (open && log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -94,6 +95,13 @@ export function LiveChat({ locale, shippingCountry }: Props) {
   }
 
   if (!available) return null;
+  // The assistant may refer a customer to another official channel at their request.
+  const lastReply = messages.at(-1);
+  const handoff = lastReply?.role === "assistant" && lastReply.content.match(
+    /https:\/\/(jidokaan\.com\/contact|ig\.me\/m\/jidokaan)(?=$|[\s?#.,!;:)'"\]。、])/i,
+  );
+  const domestic = handoff ? handoff[1].toLowerCase() === "jidokaan.com/contact" : shippingCountry === "KR";
+  const contactHref = specialOrderContactHref(locale, domestic ? "KR" : "");
   const chat = (
     <section id="jidokaan-live-chat" className="jidokaan-live-chat" aria-label={copy.title} lang={locale}>
       <button type="button" className="jidokaan-live-chat__toggle" aria-expanded={open}
@@ -136,11 +144,12 @@ export function LiveChat({ locale, shippingCountry }: Props) {
         </form>
         <div className="jidokaan-live-chat__privacy">{copy.privacy}</div>
         {(messages.length > 0 || pending || error) && (
-          <a className="jidokaan-live-chat__contact" href={`/contact?lang=${encodeURIComponent(locale)}&from=live-chat`}
+          <a className="jidokaan-live-chat__contact" href={domestic ? `${contactHref}&from=live-chat` : contactHref}
             onClick={() => {
+              if (!domestic) return;
               const question = pending || text.trim();
               prepareLiveChatInquiry(question ? [...messages, { role: "user", content: question }] : messages);
-            }}>{copy.contact} <span aria-hidden="true">↗</span></a>
+            }}>{domestic ? copy.contact : "Instagram DM · @jidokaan"} <span aria-hidden="true">↗</span></a>
         )}
       </div>
     </section>

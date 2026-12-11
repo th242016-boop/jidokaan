@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { isActiveSalesCountry } from "./active-sales-policy";
 import { limitInboxRequests } from "./inbox.server";
 import { guardResponse, limitRequests, readBoundedJson } from "./request-guard.server";
 import { buildLiveChatInstructions } from "./server/live-chat-instructions";
 
 const chatBody = z.object({
   locale: z.string().regex(/^[a-z]{2,3}(?:-[a-zA-Z]{2,4})?$/).default("en"),
-  shippingCountry: z.string().regex(/^(?:[a-zA-Z]{2})?$/).default(""),
+  shippingCountry: z.string().trim().regex(/^(?:[a-zA-Z]{2})?$/).default(""),
   messages: z.array(z.discriminatedUnion("role", [
     z.object({ role: z.literal("user"), content: z.string().trim().min(1).max(1200) }),
     z.object({ role: z.literal("assistant"), content: z.string().trim().min(1).max(3000) }),
@@ -37,8 +38,8 @@ function configuredKey() {
   return /^sk-[A-Za-z0-9_-]{20,}$/.test(key) ? key : "";
 }
 
-export function chatReadiness() {
-  return json({ available: Boolean(configuredKey()) });
+export function chatReadiness(shippingCountry: string | null) {
+  return json({ available: isActiveSalesCountry(shippingCountry) && Boolean(configuredKey()) });
 }
 
 export async function postLiveChat(request: Request) {
@@ -57,6 +58,7 @@ export async function postLiveChat(request: Request) {
   } catch (error) {
     return guardResponse(error) ?? json({ error: "invalid_message" }, 400);
   }
+  if (!isActiveSalesCountry(body.shippingCountry)) return json({ error: "unsupported_destination" }, 403);
   if (activeRequests >= 8) return json({ error: "rate_limit" }, 429, { "Retry-After": "5" });
   activeRequests++;
   try {

@@ -5,6 +5,7 @@ import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { LocaleSync } from "@/components/locale-sync";
 import { SeoTags } from "@/components/seo-tags";
 import { CartDrawer } from "@/components/store/cart-drawer";
+import { isActiveSalesCountry } from "@/lib/active-sales-policy";
 import { authEnabled, signOut } from "@/lib/auth/client";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { LOCALES, t, type Locale } from "@/lib/i18n";
@@ -125,7 +126,9 @@ export function CinematicHome() {
     <div id="cinematic-home" className="shopping-first" ref={rootRef} dangerouslySetInnerHTML={markup} />
     {regionSlot && createPortal(<HomeRegionSelect />, regionSlot)}
     {purchaseSlot && createPortal(<>
-      <LiveChat locale={locale} shippingCountry={shippingCountry} />
+      {isActiveSalesCountry(shippingCountry) && (
+        <LiveChat key={shippingCountry} locale={locale} shippingCountry={shippingCountry} />
+      )}
       <PurchaseGuide />
     </>, purchaseSlot)}
     {shopSlot && createPortal(<HomeShop products={catalog.products} ready={ready} locale={locale} currency={currency} />, shopSlot)}

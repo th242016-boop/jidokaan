@@ -16,7 +16,7 @@ const copy: Record<string, LiveChatCopy> = {
   ko: {
     title: "실시간 상담", intro: "지도칸 AI가 배송과 주문을 안내해 드려요.", shipping: "배송 가능 국가", order: "주문 방법",
     input: "메시지 입력", send: "보내기", busy: "답변을 작성하고 있어요…", error: "답변을 불러오지 못했어요. 다시 보내 주세요.",
-    limit: "잠시 후 다시 보내 주세요.", contact: "담당자에게 문의", privacy: "메시지는 OpenAI로 전송됩니다. 개인정보는 입력하지 마세요.",
+    limit: "잠시 후 다시 보내 주세요.", contact: "고객센터에 문의", privacy: "메시지는 OpenAI로 전송됩니다. 개인정보는 입력하지 마세요.",
   },
   en: {
     title: "Live Chat", intro: "Ask our AI assistant about shipping or orders.", shipping: "Where do you ship?", order: "How to order",
