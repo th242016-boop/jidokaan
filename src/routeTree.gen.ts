@@ -31,6 +31,7 @@ import { Route as ApiAnalyticsRouteImport } from './routes/api/analytics'
 import { Route as ApiCatalogRouteImport } from './routes/api/catalog'
 import { Route as ApiEmsRouteImport } from './routes/api/ems'
 import { Route as ApiInboxRouteImport } from './routes/api/inbox'
+import { Route as ApiLiveChatRouteImport } from './routes/api/live-chat'
 import { Route as ApiLoginProvidersRouteImport } from './routes/api/login-providers'
 import { Route as ApiMediaRouteImport } from './routes/api/media'
 import { Route as ApiMembersRouteImport } from './routes/api/members'
@@ -155,6 +156,11 @@ const ApiInboxRoute = ApiInboxRouteImport.update({
   path: '/api/inbox',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiLiveChatRoute = ApiLiveChatRouteImport.update({
+  id: '/api/live-chat',
+  path: '/api/live-chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiLoginProvidersRoute = ApiLoginProvidersRouteImport.update({
   id: '/api/login-providers',
   path: '/api/login-providers',
@@ -244,6 +250,7 @@ export interface FileRoutesByFullPath {
   '/api/catalog': typeof ApiCatalogRoute
   '/api/ems': typeof ApiEmsRoute
   '/api/inbox': typeof ApiInboxRoute
+  '/api/live-chat': typeof ApiLiveChatRoute
   '/api/login-providers': typeof ApiLoginProvidersRoute
   '/api/media': typeof ApiMediaRoute
   '/api/members': typeof ApiMembersRoute
@@ -281,6 +288,7 @@ export interface FileRoutesByTo {
   '/api/catalog': typeof ApiCatalogRoute
   '/api/ems': typeof ApiEmsRoute
   '/api/inbox': typeof ApiInboxRoute
+  '/api/live-chat': typeof ApiLiveChatRoute
   '/api/login-providers': typeof ApiLoginProvidersRoute
   '/api/media': typeof ApiMediaRoute
   '/api/members': typeof ApiMembersRoute
@@ -319,6 +327,7 @@ export interface FileRoutesById {
   '/api/catalog': typeof ApiCatalogRoute
   '/api/ems': typeof ApiEmsRoute
   '/api/inbox': typeof ApiInboxRoute
+  '/api/live-chat': typeof ApiLiveChatRoute
   '/api/login-providers': typeof ApiLoginProvidersRoute
   '/api/media': typeof ApiMediaRoute
   '/api/members': typeof ApiMembersRoute
@@ -358,6 +367,7 @@ export interface FileRouteTypes {
     | '/api/catalog'
     | '/api/ems'
     | '/api/inbox'
+    | '/api/live-chat'
     | '/api/login-providers'
     | '/api/media'
     | '/api/members'
@@ -395,6 +405,7 @@ export interface FileRouteTypes {
     | '/api/catalog'
     | '/api/ems'
     | '/api/inbox'
+    | '/api/live-chat'
     | '/api/login-providers'
     | '/api/media'
     | '/api/members'
@@ -432,6 +443,7 @@ export interface FileRouteTypes {
     | '/api/catalog'
     | '/api/ems'
     | '/api/inbox'
+    | '/api/live-chat'
     | '/api/login-providers'
     | '/api/media'
     | '/api/members'
@@ -470,6 +482,7 @@ export interface RootRouteChildren {
   ApiCatalogRoute: typeof ApiCatalogRoute
   ApiEmsRoute: typeof ApiEmsRoute
   ApiInboxRoute: typeof ApiInboxRoute
+  ApiLiveChatRoute: typeof ApiLiveChatRoute
   ApiLoginProvidersRoute: typeof ApiLoginProvidersRoute
   ApiMediaRoute: typeof ApiMediaRoute
   ApiMembersRoute: typeof ApiMembersRoute
@@ -641,6 +654,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiInboxRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/live-chat': {
+      id: '/api/live-chat'
+      path: '/api/live-chat'
+      fullPath: '/api/live-chat'
+      preLoaderRoute: typeof ApiLiveChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/login-providers': {
       id: '/api/login-providers'
       path: '/api/login-providers'
@@ -758,6 +778,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCatalogRoute: ApiCatalogRoute,
   ApiEmsRoute: ApiEmsRoute,
   ApiInboxRoute: ApiInboxRoute,
+  ApiLiveChatRoute: ApiLiveChatRoute,
   ApiLoginProvidersRoute: ApiLoginProvidersRoute,
   ApiMediaRoute: ApiMediaRoute,
   ApiMembersRoute: ApiMembersRoute,

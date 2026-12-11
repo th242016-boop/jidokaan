@@ -10,14 +10,15 @@ import type { InboxThread } from "@/lib/inbox-types";
 import { COUNTRIES, LOCALES, type Locale } from "@/lib/i18n";
 import { IS_REVIEW_PREVIEW } from "@/lib/review-preview";
 import { contactPreviewCopy } from "@/lib/contact-preview-copy";
+import { takeLiveChatInquiry } from "@/lib/live-chat-inquiry";
 
 export const Route = createFileRoute("/contact")({
-  validateSearch: (search: Record<string, unknown>): { lang?: Locale; country?: string } => {
+  validateSearch: (search: Record<string, unknown>): { lang?: Locale; country?: string; from?: "live-chat" } => {
     const lang = typeof search.lang === "string" && LOCALES.some(item => item.id === search.lang)
       ? search.lang as Locale : undefined;
     const candidate = typeof search.country === "string" ? search.country.toUpperCase() : "";
     const country = COUNTRIES.some(item => item.code === candidate) ? candidate : undefined;
-    return { lang, country };
+    return { lang, country, from: search.from === "live-chat" ? "live-chat" : undefined };
   },
   component: ContactPage,
   head: () => ({
@@ -53,6 +54,13 @@ function ContactPage() {
   const preview = contactPreviewCopy(locale);
   const copy = inboxCopy(locale);
   const [previewSubmitted, setPreviewSubmitted] = useState(false);
+  const [inquiryDraft, setInquiryDraft] = useState("");
+  useEffect(() => {
+    if (search.from === "live-chat" && !IS_REVIEW_PREVIEW) {
+      const draft = takeLiveChatInquiry();
+      if (draft) setInquiryDraft(draft);
+    }
+  }, [search.from]);
   useEffect(() => {
     if (IS_REVIEW_PREVIEW && search.lang) useStore.getState().setLocale(search.lang);
   }, [search.lang]);
@@ -164,6 +172,7 @@ function ContactPage() {
         requestId: submissionId.current,
       });
       if (!result.accessUrl) throw new Error("FAIL");
+      setInquiryDraft("");
       remember(result.accessUrl);
       setReceipt(true);
       submissionId.current = "";
@@ -365,6 +374,7 @@ function ContactPage() {
                   <textarea
                     id="message"
                     name="message"
+                    defaultValue={inquiryDraft}
                     required
                     minLength={4}
                     maxLength={5000}

@@ -14,6 +14,7 @@ const limits = {
   account: [90, 900],
   media: [120, 480],
   simulator: [60, 600],
+  liveChat: [12, 60],
 } as const;
 type Area = keyof typeof limits;
 type Window = { minute: number; count: number; peers: Map<string, number> };

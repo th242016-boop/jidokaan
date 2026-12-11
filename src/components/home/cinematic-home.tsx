@@ -15,6 +15,7 @@ import { createHomeLocale, type HomeLocale } from "./locale.js";
 import { mountHomeMotion } from "./motion.js";
 import { HomeShop } from "./home-shop";
 import { HomeRegionSelect } from "./region-select";
+import { LiveChat } from "./live-chat";
 import { PurchaseGuide } from "./purchase-guide";
 import approvedMarkup from "./page.html?raw";
 
@@ -123,7 +124,10 @@ export function CinematicHome() {
     <SeoTags title={catalog.seo.title} description={catalog.seo.description} keywords={catalog.seo.keywords} />
     <div id="cinematic-home" className="shopping-first" ref={rootRef} dangerouslySetInnerHTML={markup} />
     {regionSlot && createPortal(<HomeRegionSelect />, regionSlot)}
-    {purchaseSlot && createPortal(<PurchaseGuide />, purchaseSlot)}
+    {purchaseSlot && createPortal(<>
+      <LiveChat locale={locale} shippingCountry={shippingCountry} />
+      <PurchaseGuide />
+    </>, purchaseSlot)}
     {shopSlot && createPortal(<HomeShop products={catalog.products} ready={ready} locale={locale} currency={currency} />, shopSlot)}
     {accountSlot && createPortal(<>
       <button type="button" onClick={() => setCartOpen(true)} aria-label={dict.nav.cart} title={dict.nav.cart}>
