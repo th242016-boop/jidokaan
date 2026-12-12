@@ -27,7 +27,7 @@
   cursor: pointer;
   touch-action: manipulation;
 }
-#jidokaan-live-chat :is(button, a, input):focus-visible {
+#jidokaan-live-chat :is(button, a, input, select):focus-visible {
   outline: 2px solid #75603a;
   outline-offset: 2px;
 }
@@ -47,6 +47,19 @@
 #jidokaan-live-chat .jidokaan-live-chat__toggle svg { flex: none; }
 #jidokaan-live-chat-panel { border-top: 1px solid #d8d1c5; }
 #jidokaan-live-chat .jidokaan-live-chat__intro { margin: 10px 0; line-height: 1.55; }
+#jidokaan-live-chat .jidokaan-live-chat__destination,
+#jidokaan-live-chat .jidokaan-live-chat__retry {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #a69f90;
+  border-radius: 9px;
+  background: #fffdf9;
+  color: #211f1b;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
 #jidokaan-live-chat .jidokaan-live-chat__questions {
   display: flex;
   flex-wrap: wrap;
