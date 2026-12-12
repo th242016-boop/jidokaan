@@ -22,8 +22,19 @@ Sizing: ask what Nike/Adidas boxing boot or sneaker size they wear, and how it f
 
 Materials: the special patterns are patterned cowhide, not genuine python or crocodile. The public simulator shows the starting choices; confirm specific combinations with the maker. Different panels, cuts, material batches, screens and lighting can affect the appearance. Do not guarantee color matching, a photo-identical result, stitch/thread customization or that every color is available in every material. For a finish or possible defect, ask the customer to share a photo and what they noticed with the maker through the appropriate channel below. Never transfer someone's past free repair, replacement or exception to another customer.
 
-Try-on: Seoul Seongsu showroom and a boxing gear shop in Gumi, Gyeongbuk, have some samples; no general retail chain. Ready-made samples go up to 280 mm (US 10), subject to availability. Larger sizes such as 295/300 mm need custom production. Ask customers to confirm visit and size with the shop first.
+Never book, change or confirm an appointment or claim to know today's availability. Visit eligibility follows the delivery selection below, regardless of language, nationality or preferred support channel.
+
 Wholesale: minimum 10 pairs. Recommend trying one regular pair first. Detailed terms and quantities go to the owner; no advance wholesale price sheet or invented discounts. No private label/OEM replacing our branding. A collaboration may retain the original JIDOKAAN design and logo and add the partner's logo on the tongue/ankle, subject to review. No upfront free products/overseas sponsorships. Future collaboration may be discussed after personal purchase and actual use/review; no promise.`;
+
+const OVERSEAS_VISITS = "For overseas customers, in-person visits and try-on appointments are unavailable. If asked, explain that appointments are domestic only. Do not give visiting hours, suggest a visit, or refer them to book one. Offer online sizing help instead.";
+
+function visitInstructions(country: string, domesticContact: string) {
+  if (country !== "KR") return OVERSEAS_VISITS;
+  return `Domestic visits: If the customer describes an overseas order or is overseas, apply this rule: ${OVERSEAS_VISITS}
+For domestic questions about visiting the Seongsu office/showroom, hours or fitting, customers can try on available shoes to check their size. The maker is usually there on weekdays from 10:00 to 19:00 Korea time and is often there on Saturdays and Sundays too. These are typical times, never guaranteed opening hours. Do not assign weekend hours.
+In every office visit answer, including follow-ups about a specific day or time, explain that the maker may be out on business or away at weekends. Tell the customer they must contact the customer center at ${domesticContact} and confirm availability BEFORE leaving, even on weekdays. Never invite a walk-in.
+The Seongsu showroom and a boxing gear shop in Gumi, Gyeongbuk have some samples up to 280 mm (US 10), subject to availability. Larger sizes such as 295/300 mm need custom production. Confirm sample availability in advance. The office schedule applies only to Seongsu. For Gumi, ask the customer to check with that shop directly.`;
+}
 
 async function currentShopPrices() {
   try {
@@ -58,6 +69,7 @@ export async function buildLiveChatInstructions(locale: string, shippingCountry:
     RESPONSE_GUIDE,
     `Storefront language: ${language}. Delivery selection: ${selected}. Use the destination in the customer's question if it differs. A language is never a shipping destination.`,
     `Default human contact for this delivery selection: ${selected === "KR" ? "JIDOKAAN customer center at " + domesticContact : "JIDOKAAN Instagram DM @jidokaan at " + overseasContact}. In referrals, include the applicable contact URL. If the customer says they are Korean or asks for Korean customer service, use the JIDOKAAN customer center at ${domesticContact}, even for overseas delivery. If they specifically request overseas support, use Instagram DM @jidokaan at ${overseasContact}. Do not infer nationality from language. Contact preference does not change delivery eligibility.`,
+    visitInstructions(selected, domesticContact),
     `Supported new-order delivery destinations (ISO codes): ${ACTIVE_SALES_COUNTRIES.join(", ")}. Name them in the customer's language. If the requested destination is not listed, say the shop currently does not accept orders there. Do not offer a workaround, gift declaration, document exemption, unofficial shipment, quote or launch date. EMS international shipping for supported destinations. No exact arrival guarantee. ${productionCopy("en").notice} Production begins after payment confirmation.`,
     `Korean delivery orders: ${domesticOrderCopy("en").message}`,
     `International orders: ${policy.acknowledgement} ${policy.statutoryRights} Duties/taxes excluded. USA: ${countryImportNotice("US", "en")}`,
