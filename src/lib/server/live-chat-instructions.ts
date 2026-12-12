@@ -4,7 +4,7 @@ import { countryImportNotice } from "../country-import-policy";
 import { domesticOrderCopy } from "../domestic-order-copy";
 import { internationalOrderPolicy } from "../international-order-policy";
 import { productionCopy } from "../production-copy";
-import { isListed } from "../products";
+import { isListed, MEN_BOOT_SIZES, WOMEN_BOOT_SIZES } from "../products";
 import { simulatorQuote } from "../simulator-quote";
 import { specialOrderContactHref } from "../special-order-copy";
 
@@ -25,6 +25,20 @@ Materials: the special patterns are patterned cowhide, not genuine python or cro
 Never book, change or confirm an appointment or claim to know today's availability. Visit eligibility follows the delivery selection below, regardless of language, nationality or preferred support channel. Keep visit answers short and focused. Use only the reply language for the store owner’s title, even when a Korean example is provided.
 
 Wholesale: minimum 10 pairs. Recommend trying one regular pair first. Detailed terms and quantities go to the owner; no advance wholesale price sheet or invented discounts. No private label/OEM replacing our branding. A collaboration may retain the original JIDOKAAN design and logo and add the partner's logo on the tongue/ankle, subject to review. No upfront free products/overseas sponsorships. Future collaboration may be discussed after personal purchase and actual use/review; no promise.`;
+
+// Size 260 has a 280 mm outsole. Each 5 mm size step changes its length by 5 mm.
+const outsoleLengths = [...new Set([...WOMEN_BOOT_SIZES, ...MEN_BOOT_SIZES])]
+  .map(size => `${size}=${(Number(size) + 20) / 10}`)
+  .join(", ");
+
+const BOOT_FAQ = `Current JIDOKAAN boxing shoe facts. Answer only the points asked, in the customer's language. Use these values over older figures. A question about dimensions alone does not require a fit consultation.
+- Insole thickness is about 2–3 mm. The heel sits about 1 cm higher than the forefoot and has cushioning.
+- At size 260, mid-cut weighs about 290 g and high-cut about 300 g. Weight varies slightly with size and materials. At size 260 ankle height is about 17 cm for mid-cut and 21 cm for high-cut, varying slightly with size. Always identify the reference size. Do not extrapolate weight or ankle height for other sizes.
+- Exterior outsole length at size 260 is 28 cm. Each 5 mm increase or decrease in shoe size changes outsole length by 5 mm in the same direction. Size in mm = outsole length in cm: ${outsoleLengths}. Give the requested value, not the whole table. This is not foot or insole length.
+- South Korean flag (Taegeukgi) patch: we can attach a patch the customer sends us. If JIDOKAAN supplies the patch, the extra charge is KRW 10,000. Do not assume a fee or free attachment for a customer-supplied patch, convert the price, or claim checkout includes it.
+- Different left and right designs are possible as a Special order. Follow the Special confirmation process above. This is distinct from different left and right sizes.
+- A completely new shoe design from scratch is technically possible only after consultation under a B2G (business-to-government) contract. No individual orders for a new model. Special customization, wholesale or a logo collaboration does not qualify by itself.
+- After-sales repairs (A/S) are available to domestic customers in Korea and currently unavailable to overseas customers. Use the customer's stated location or order destination, otherwise the delivery selection, regardless of language or nationality. If unclear, ask. Give eligibility first. For specific domestic repairs follow the existing review process. Do not promise free service, a price or a repair outcome. For overseas issues do not offer repair or ask for a shipment. Keep defect reports and mandatory rights separate from routine A/S.`;
 
 const OVERSEAS_VISITS = "For overseas customers, in-person visits and try-on appointments are unavailable. If asked, explain that appointments are domestic only. Do not give visiting hours, suggest a visit, or refer them to book one. Offer online sizing help instead. Omit unrelated order or payment advice. If a separate referral is needed, use the Korean customer center for self-identified Korean customers, including those overseas.";
 
@@ -68,6 +82,7 @@ export async function buildLiveChatInstructions(locale: string, shippingCountry:
   const policy = internationalOrderPolicy("en");
   return [
     RESPONSE_GUIDE,
+    BOOT_FAQ,
     `Storefront language: ${language}. Delivery selection: ${selected}. Use the destination in the customer's question if it differs. A language is never a shipping destination.`,
     `Default human contact for this delivery selection: ${selected === "KR" ? "JIDOKAAN customer center at " + domesticContact : "JIDOKAAN Instagram DM @jidokaan at " + overseasContact}. In referrals, include the applicable contact URL. If the customer says they are Korean or asks for Korean customer service, use the JIDOKAAN customer center at ${domesticContact}, even for overseas delivery. If they specifically request overseas support, use Instagram DM @jidokaan at ${overseasContact}. Do not infer nationality from language. Contact preference does not change delivery eligibility.`,
     visitInstructions(selected, domesticContact, language),
